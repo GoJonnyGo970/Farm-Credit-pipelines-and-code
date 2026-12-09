@@ -1,0 +1,281 @@
+{
+	"name": "AGVANTIS_to_Snowflake",
+	"properties": {
+		"description": "Copy the first N SQL tables to Snowflake. Skip tables when Snowflake table already exists and row count matches MSSQL. Otherwise create/truncate/reload.",
+		"activities": [
+			{
+				"name": "LoopThroughTables",
+				"type": "Until",
+				"dependsOn": [],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@equals(variables('HasMoreData'), false)",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Execute_Process_Table_Batch",
+							"type": "ExecutePipeline",
+							"dependsOn": [
+								{
+									"activity": "GetTableBatch",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"pipeline": {
+									"referenceName": "AGVANTIS_Process_Table_Batch",
+									"type": "PipelineReference"
+								},
+								"waitOnCompletion": true,
+								"parameters": {
+									"tableBatch": {
+										"value": "@activity('GetTableBatch').output.value",
+										"type": "Expression"
+									},
+									"targetDatabase": {
+										"value": "@pipeline().parameters.targetDatabase",
+										"type": "Expression"
+									},
+									"targetSchema": {
+										"value": "@pipeline().parameters.targetSchema",
+										"type": "Expression"
+									},
+									"blobContainer": {
+										"value": "@pipeline().parameters.blobContainer",
+										"type": "Expression"
+									},
+									"blobRootPath": {
+										"value": "@pipeline().parameters.blobRootPath",
+										"type": "Expression"
+									},
+									"writeSqlFunctionUrl": {
+										"value": "@pipeline().parameters.writeSqlFunctionUrl",
+										"type": "Expression"
+									}
+								}
+							}
+						},
+						{
+							"name": "GetTableBatch",
+							"type": "Lookup",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "SqlMISource",
+									"sqlReaderQuery": {
+										"value": "@concat(\n    'SELECT \n        s.name AS TABLE_SCHEMA,\n        t.name AS TABLE_NAME,\n        t.object_id\n    FROM sys.tables t\n    JOIN sys.schemas s\n        ON t.schema_id = s.schema_id\n    JOIN sys.partitions p\n        ON p.object_id = t.object_id\n    WHERE s.name NOT IN (''sys'',''INFORMATION_SCHEMA'')\n      AND p.index_id IN (0, 1)\n    GROUP BY\n        s.name,\n        t.name,\n        t.object_id\n    HAVING SUM(p.rows) > 0\n    ORDER BY\n        s.name,\n        t.name\n    OFFSET ', string(variables('Offset')), ' ROWS\n    FETCH NEXT ', string(variables('BatchSize')), ' ROWS ONLY;'\n)",
+										"type": "Expression"
+									},
+									"partitionOption": "None"
+								},
+								"dataset": {
+									"referenceName": "FCSC_NGS_NEW_Database",
+									"type": "DatasetReference",
+									"parameters": {
+										"schemaName": "dbo",
+										"tableName": "bob",
+										"ObjectId": 1234
+									}
+								},
+								"firstRowOnly": false
+							}
+						},
+						{
+							"name": "CheckNextBatch",
+							"type": "Lookup",
+							"dependsOn": [
+								{
+									"activity": "Execute_Process_Table_Batch",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "SqlMISource",
+									"sqlReaderQuery": {
+										"value": "@concat(\n    'SELECT CASE \n        WHEN COUNT(*) > 0 THEN ''true'' \n        ELSE ''false'' \n    END AS MoreRowsExist\n    FROM (\n        SELECT t.object_id\n        FROM sys.tables t\n        JOIN sys.schemas s\n            ON t.schema_id = s.schema_id\n        JOIN sys.partitions p\n            ON p.object_id = t.object_id\n        WHERE s.name NOT IN (''sys'',''INFORMATION_SCHEMA'')\n          AND p.index_id IN (0, 1)\n        GROUP BY\n            s.name,\n            t.name,\n            t.object_id\n        HAVING SUM(p.rows) > 0\n        ORDER BY\n            s.name,\n            t.name\n        OFFSET ',string(add(variables('Offset'), variables('BatchSize'))), ' ROWS\n        FETCH NEXT 1 ROWS ONLY\n    ) AS NextBatchCheck;'\n)",
+										"type": "Expression"
+									},
+									"partitionOption": "None"
+								},
+								"dataset": {
+									"referenceName": "FCSC_NGS_NEW_Database",
+									"type": "DatasetReference",
+									"parameters": {
+										"schemaName": "dbo",
+										"tableName": "bob",
+										"ObjectId": 1234
+									}
+								}
+							}
+						},
+						{
+							"name": "UpdateLoopControls",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "CheckNextBatch",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "HasMoreData",
+								"value": {
+									"value": "@bool(activity('CheckNextBatch').output.firstRow.MoreRowsExist)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "UpdateRealOffset",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "SetTempOffset",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "Offset",
+								"value": {
+									"value": "@variables('TempOffset')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "SetTempOffset",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "UpdateLoopControls",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "TempOffset",
+								"value": {
+									"value": "@add(variables('Offset'), variables('BatchSize'))",
+									"type": "Expression"
+								}
+							}
+						}
+					],
+					"timeout": "0.12:00:00"
+				}
+			}
+		],
+		"concurrency": 1,
+		"parameters": {
+			"targetDatabase": {
+				"type": "String",
+				"defaultValue": "{{ database_name }}"
+			},
+			"targetSchema": {
+				"type": "String",
+				"defaultValue": "AGVANTIS_HISTORICAL"
+			},
+			"blobContainer": {
+				"type": "String",
+				"defaultValue": "snow-etl"
+			},
+			"blobRootPath": {
+				"type": "String",
+				"defaultValue": "Input/Agvantis_Historical"
+			},
+			"snowflakeExternalStage": {
+				"type": "String",
+				"defaultValue": "FCSC_DEV_INTEGRATION.FCSC_INTERNAL.AGVANTIS_EXT_STAGE"
+			},
+			"snowflakeFileFormat": {
+				"type": "String",
+				"defaultValue": "FCSC_DEV_INTEGRATION.FCSC_INTERNAL.PARQUET_FMT"
+			},
+			"storageIntegration": {
+				"type": "String",
+				"defaultValue": "SNOW_BLOB"
+			},
+			"writeSqlFunctionUrl": {
+				"type": "string",
+				"defaultValue": "https://zipfilestreams.aglending.appserviceenvironment.net/api/writeFormattedSqlToAzureFiles?code=ML-5PwoI24Nmwz2jvEND2MvwAe0Q8E9Sl-DRhiLhSvMHAzFu7eTmkg=="
+			}
+		},
+		"variables": {
+			"SNOWFLAKE_SQL": {
+				"type": "String"
+			},
+			"Offset": {
+				"type": "Integer",
+				"defaultValue": 0
+			},
+			"BatchSize": {
+				"type": "Integer",
+				"defaultValue": 50
+			},
+			"HasMoreData": {
+				"type": "Boolean",
+				"defaultValue": true
+			},
+			"TempOffset": {
+				"type": "Integer"
+			}
+		},
+		"folder": {
+			"name": "Ingestion/Snowflake"
+		},
+		"annotations": [
+			"sqlserver",
+			"sqlmi",
+			"snowflake",
+			"dynamic-table-create",
+			"skip-if-rowcount-matches"
+		]
+	}
+}

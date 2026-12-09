@@ -1,0 +1,2324 @@
+{
+	"name": "ZIP to OSG",
+	"properties": {
+		"activities": [
+			{
+				"name": "Set source path",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "ForEach Outbound OSG",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					},
+					{
+						"activity": "ForEach5",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					},
+					{
+						"activity": "ForEach5_copy1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "SourceFilePath",
+					"value": {
+						"value": "DNA/RPTS/1572/Transfer",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Get Metadata1",
+				"type": "GetMetadata",
+				"dependsOn": [
+					{
+						"activity": "SetMaxXmlSize",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "CorpNAS_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@variables('SourceFilePath')",
+								"type": "Expression"
+							},
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "SftpReadSettings",
+						"recursive": true
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "Filter xml",
+				"type": "Filter",
+				"dependsOn": [
+					{
+						"activity": "ForEach4",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter_LN_YEXTR').output.value",
+						"type": "Expression"
+					},
+					"condition": {
+						"value": "@equals(\n    substring(item().name,5,4),\n    variables('MaxMMDD')\n)\n\n",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "set xml file names",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter xml').output.Value",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Set sourcefileName",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "SourceFileName",
+								"value": {
+									"value": "@item().name",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Copy to Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Set sourcefileName",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('SourceFilePath')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('SourceFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Archive\\OSG_Archive",
+										"name": {
+											"value": "@variables('SourceFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "If Condition2",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "If Condition7",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@and(greater(length(activity('Filter xml').output.Value), 1),\n    equals(variables('SourceFileName'), variables('AnnualXmlFileName')))",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Appendprocess job content_copy1",
+										"type": "AppendVariable",
+										"dependsOn": [
+											{
+												"activity": "Set MonthlyNumberStatements",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "JobFileContent",
+											"value": {
+												"value": "@concat(\n    'File=', variables('SourceFileName'),\n    ' PROC=MAILPDFMS',\n    ' STMTS=', variables('MonthlyNumberStatements'),\n    ' PAGES=0')\n ",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Set MonthlyNumberStatements",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "GetMonNbrFunctionCall",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MonthlyNumberStatements",
+											"value": {
+												"value": "@int(activity('GetMonNbrFunctionCall').output.NbrOfAcctExtracted)",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "GetMonNbrFunctionCall",
+										"type": "AzureFunctionActivity",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"functionName": "GetNbrStatements",
+											"body": {
+												"value": "@json(concat(\n    '{ \"filePath\": \"etl/Outbound/OSG/OSGtoZIP/OSGtoZIPMon\", ',\n    '\"fileName\": \"', variables('MonthlyXmlFileName'), '\" }'\n))",
+												"type": "Expression"
+											},
+											"method": "POST"
+										},
+										"linkedServiceName": {
+											"referenceName": "Func_ZipFileStream",
+											"type": "LinkedServiceReference"
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Appendprocess job content",
+										"type": "AppendVariable",
+										"dependsOn": [
+											{
+												"activity": "Set AnnualNumberStatements",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "JobFileContent",
+											"value": {
+												"value": "@concat(\n    'File=', variables('SourceFileName'),\n    ' PROC=MAILPDFATS',\n    ' STMTS=', variables('AnnualNumberStatements'),\n    ' PAGES=0')\n",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Set AnnualNumberStatements",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "GetAnnNbrFunctionCall",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "AnnualNumberStatements",
+											"value": {
+												"value": "@int(activity('GetAnnNbrFunctionCall').output.NbrOfAcctExtracted)",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "GetAnnNbrFunctionCall",
+										"type": "AzureFunctionActivity",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"functionName": "GetNbrStatements",
+											"body": {
+												"value": "@json(concat(\n    '{ \"filePath\": \"etl/Outbound/OSG/OSGtoZIP/OSGtoZIPAnn\", ',\n    '\"fileName\": \"', variables('AnnualXmlFileName'), '\" }'\n))",
+												"type": "Expression"
+											},
+											"method": "POST"
+										},
+										"linkedServiceName": {
+											"referenceName": "Func_ZipFileStream",
+											"type": "LinkedServiceReference"
+										}
+									}
+								]
+							}
+						},
+						{
+							"name": "If Condition7",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Copy to Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@and(greater(length(activity('Filter xml').output.Value), 1),\n    equals(variables('SourceFileName'), variables('AnnualXmlFileName')))",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Copy to etl_copy1",
+										"type": "Copy",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "SftpReadSettings",
+													"recursive": true,
+													"disableChunking": false
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "AzureFileStorageWriteSettings"
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "CorpNAS_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@variables('SourceFilePath')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@variables('SourceFileName')",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@variables('MonthlyXmlFileName')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Copy to etl",
+										"type": "Copy",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "SftpReadSettings",
+													"recursive": true,
+													"disableChunking": false
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "AzureFileStorageWriteSettings"
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "CorpNAS_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@variables('SourceFilePath')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@variables('SourceFileName')",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@variables('AnnualXmlFileName')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Get Metadata Outbound OSG",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@variables('ETLFolderPAth')",
+								"type": "Expression"
+							},
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "ForEach Outbound OSG",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Get Metadata Outbound OSG",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Metadata Outbound OSG').output.childItems",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Delete from outbound osg",
+							"type": "Delete",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('ETLFolderPAth')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Fail1",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Filter xml",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "No XML files today",
+					"errorCode": "404"
+				}
+			},
+			{
+				"name": "Pre-scan pass",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Filter xml",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter xml').output.Value",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Get_File_Size",
+							"type": "GetMetadata",
+							"dependsOn": [
+								{
+									"activity": "Copy file without element",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('SourceFilePath')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"fieldList": [
+									"size"
+								],
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "If Condition1",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Get_File_Size",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@greater(\n  activity('Get_File_Size').output.size,\n  variables('MaxXmlSize')\n)\n\n",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Set minXmlFileName",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "Set MinXmlFileSize",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MinXmlFileName",
+											"value": {
+												"value": "@item().name",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Set MinXmlFileSize",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MinXmlFileSize",
+											"value": {
+												"value": "@activity('Get_File_Size').output.size",
+												"type": "Expression"
+											}
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Set MAxXmlSize",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "Set  MinXmlFileName",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MaxXmlSize",
+											"value": {
+												"value": "@activity('Get_File_Size').output.size",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "SetMaxXmlFileName",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "Set MAxXmlSize",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MaxXmlFileName",
+											"value": {
+												"value": "@item().name",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Set MinXmlSize",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MinXmlFileSize",
+											"value": {
+												"value": "@variables('MaxXmlSize')",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Set  MinXmlFileName",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "Set MinXmlSize",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MinXmlFileName",
+											"value": {
+												"value": "@variables('MaxXmlFileName')",
+												"type": "Expression"
+											}
+										}
+									}
+								]
+							}
+						},
+						{
+							"name": "Execute RemoveElementsfromXml",
+							"type": "ExecutePipeline",
+							"state": "Inactive",
+							"onInactiveMarkAs": "Succeeded",
+							"dependsOn": [
+								{
+									"activity": "Copy to etl-osg",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"pipeline": {
+									"referenceName": "RemoveElementsfromXML",
+									"type": "PipelineReference"
+								},
+								"waitOnCompletion": true,
+								"parameters": {
+									"path": {
+										"value": "@variables('ETLFolderPAth')",
+										"type": "Expression"
+									},
+									"filename": {
+										"value": "@item().name",
+										"type": "Expression"
+									},
+									"elementname": "FundsOnReserveDetails"
+								}
+							}
+						},
+						{
+							"name": "Copy to etl-osg",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('SourceFilePath')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('ETLFolderPAth')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete file with element",
+							"type": "Delete",
+							"state": "Inactive",
+							"onInactiveMarkAs": "Succeeded",
+							"dependsOn": [
+								{
+									"activity": "Execute RemoveElementsfromXml",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('SourceFilePath')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								}
+							}
+						},
+						{
+							"name": "Copy file without element",
+							"type": "Copy",
+							"state": "Inactive",
+							"onInactiveMarkAs": "Succeeded",
+							"dependsOn": [
+								{
+									"activity": "Delete file with element",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": true
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('ETLFolderPAth')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('SourceFilePath')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						}
+					]
+				}
+			},
+			{
+				"name": "SetMaxXmlSize",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Set source path",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "MaxXmlSize",
+					"value": 0
+				}
+			},
+			{
+				"name": "ForEach2",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Set fileNames",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('JobFileContent')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "JoinJobFileLines",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "JobFileString",
+								"value": {
+									"value": "@string(item())",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If Condition3",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "If Condition6",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@and(greater(length(activity('Filter xml').output.Value), 1),\n    equals(variables('Copyname'), variables('AnnualXmlFileName')))",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Copy to osg_copy1",
+										"type": "Copy",
+										"dependsOn": [
+											{
+												"activity": "Copy to archive_copy1_copy1",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "AzureFileStorageReadSettings",
+													"recursive": true
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "SftpWriteSettings",
+													"operationTimeout": "01:00:00",
+													"useTempFileRename": false
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('MonthlyXmlFileName'),'.MON.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "OSG_Binary_No_Path",
+												"type": "DatasetReference",
+												"parameters": {
+													"name": {
+														"value": "@concat(variables('MonthlyXmlFileName'),'.MON.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									},
+									{
+										"name": "Copy to etl zip_copy1_copy1",
+										"type": "Copy",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "AzureFileStorageReadSettings",
+													"recursive": true,
+													"wildcardFolderPath": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+														"type": "Expression"
+													},
+													"wildcardFileName": {
+														"value": "*",
+														"type": "Expression"
+													},
+													"deleteFilesAfterCompletion": false
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "AzureFileStorageWriteSettings"
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+														"type": "Expression"
+													},
+													"name": "*"
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "ETL_SA_Binary_ZIP",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('MonthlyXmlFileName'),'.MON.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									},
+									{
+										"name": "Copy to archive_copy1_copy1",
+										"type": "Copy",
+										"dependsOn": [
+											{
+												"activity": "Copy to etl zip_copy1_copy1",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "AzureFileStorageReadSettings",
+													"recursive": true
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "AzureFileStorageWriteSettings"
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('MonthlyXmlFileName'),'.MON.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@variables('ArchivePath')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('Copyname'),'.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Copy to osg",
+										"type": "Copy",
+										"dependsOn": [
+											{
+												"activity": "Copy to archive_copy1",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "AzureFileStorageReadSettings",
+													"recursive": true
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "SftpWriteSettings",
+													"operationTimeout": "01:00:00",
+													"useTempFileRename": false
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('AnnualXmlFileName'),'.ANN.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "OSG_Binary_No_Path",
+												"type": "DatasetReference",
+												"parameters": {
+													"name": {
+														"value": "@concat(variables('AnnualXmlFileName'),'.ANN.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									},
+									{
+										"name": "Copy to etl zip_copy1",
+										"type": "Copy",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "AzureFileStorageReadSettings",
+													"recursive": true,
+													"wildcardFolderPath": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"wildcardFileName": {
+														"value": "*",
+														"type": "Expression"
+													},
+													"deleteFilesAfterCompletion": false
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "AzureFileStorageWriteSettings"
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": "*"
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "ETL_SA_Binary_ZIP",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('AnnualXmlFileName'),'.ANN.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									},
+									{
+										"name": "Copy to archive_copy1",
+										"type": "Copy",
+										"dependsOn": [
+											{
+												"activity": "Copy to etl zip_copy1",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "AzureFileStorageReadSettings",
+													"recursive": true
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "AzureFileStorageWriteSettings"
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('AnnualXmlFileName'),'.ANN.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@variables('ArchivePath')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('AnnualXmlFileName'),'.ANN.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									},
+									{
+										"name": "Delete1",
+										"type": "Delete",
+										"state": "Inactive",
+										"onInactiveMarkAs": "Succeeded",
+										"dependsOn": [
+											{
+												"activity": "Copy to osg",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"dataset": {
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": "PROCESS.JOB"
+												}
+											},
+											"enableLogging": false,
+											"storeSettings": {
+												"type": "AzureFileStorageReadSettings",
+												"recursive": true,
+												"enablePartitionDiscovery": false
+											}
+										}
+									},
+									{
+										"name": "Delete2",
+										"type": "Delete",
+										"state": "Inactive",
+										"onInactiveMarkAs": "Succeeded",
+										"dependsOn": [
+											{
+												"activity": "Delete1",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"dataset": {
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@variables('AnnualXmlFileName')",
+														"type": "Expression"
+													}
+												}
+											},
+											"enableLogging": false,
+											"storeSettings": {
+												"type": "AzureFileStorageReadSettings",
+												"recursive": true,
+												"enablePartitionDiscovery": false
+											}
+										}
+									},
+									{
+										"name": "Delete3",
+										"type": "Delete",
+										"state": "Inactive",
+										"onInactiveMarkAs": "Succeeded",
+										"dependsOn": [
+											{
+												"activity": "Delete2",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"dataset": {
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": {
+														"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(variables('AnnualXmlFileName'),'.ANN.FCSC.zip')",
+														"type": "Expression"
+													}
+												}
+											},
+											"enableLogging": false,
+											"storeSettings": {
+												"type": "AzureFileStorageReadSettings",
+												"recursive": true,
+												"enablePartitionDiscovery": false
+											}
+										}
+									},
+									{
+										"name": "Delete4",
+										"type": "Delete",
+										"state": "Inactive",
+										"onInactiveMarkAs": "Succeeded",
+										"dependsOn": [
+											{
+												"activity": "Delete3",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"dataset": {
+												"referenceName": "H_Drive_CVIEWRPTS_Binary",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": "/Outbox/",
+													"name": {
+														"value": "@variables('AnnualExtractName')",
+														"type": "Expression"
+													}
+												}
+											},
+											"enableLogging": false,
+											"storeSettings": {
+												"type": "SftpReadSettings",
+												"recursive": true,
+												"enablePartitionDiscovery": false,
+												"disableChunking": false
+											}
+										}
+									}
+								]
+							}
+						},
+						{
+							"name": "Set copyname",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "JoinJobFileLines",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "Copyname",
+								"value": {
+									"value": "@split(\n    replace(string(item()), 'File=', ''),\n    ' '\n  )[0]\n",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If Condition6",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Set copyname",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@and(greater(length(activity('Filter xml').output.Value), 1),\n    equals(variables('Copyname'), variables('AnnualXmlFileName')))",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "WriteProcesssJob_copy1",
+										"type": "AzureFunctionActivity",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"functionName": "write_process_job",
+											"body": {
+												"value": "@json(concat(\n    '{ \"filePath\": \"Outbound/OSG/OSGtoZIP/OSGtoZIPMon\", ',\n    '\"content\": \"', replace(variables('JobFileString'), '\"', '\\\"'), '\" }'\n))",
+												"type": "Expression"
+											},
+											"method": "POST"
+										},
+										"linkedServiceName": {
+											"referenceName": "func_slowbro_etl",
+											"type": "LinkedServiceReference"
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "WriteProcesssJob",
+										"type": "AzureFunctionActivity",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"functionName": "write_process_job",
+											"body": {
+												"value": "@json(concat(\n    '{ \"filePath\": \"Outbound/OSG/OSGtoZIP/OSGtoZIPAnn\", ',\n    '\"content\": \"', replace(variables('JobFileString'), '\"', '\\\"'), '\" }'\n))",
+												"type": "Expression"
+											},
+											"method": "POST"
+										},
+										"linkedServiceName": {
+											"referenceName": "func_slowbro_etl",
+											"type": "LinkedServiceReference"
+										}
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "set xml file names",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Pre-scan pass",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greater(length(activity('Filter xml').output.Value),1)",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Set MonthXmlFileName",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "MonthlyXmlFileName",
+								"value": {
+									"value": "@variables('MaxXmlFileName')",
+									"type": "Expression"
+								}
+							}
+						}
+					],
+					"ifTrueActivities": [
+						{
+							"name": "Set annualXmlFileName",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "AnnualXmlFileName",
+								"value": {
+									"value": "@variables('MaxXmlFileName')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Set MonthlyXmlFileName",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Set annualXmlFileName",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "MonthlyXmlFileName",
+								"value": {
+									"value": "@variables('MinXmlFileName')",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Set fileNames",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "FileNames",
+					"value": {
+						"value": "@createArray(variables('MonthlyXmlFileName'),variables('AnnualXmlFileName'))",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Filter_LN_YEXTR",
+				"type": "Filter",
+				"dependsOn": [
+					{
+						"activity": "Get Metadata1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Metadata1').output.childItems",
+						"type": "Expression"
+					},
+					"condition": {
+						"value": "@and(\n    startswith(item().name,'1572.'),\n    endswith(item().name,'.LN_YEXTR.XML')\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ForEach4",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Filter_LN_YEXTR",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter_LN_YEXTR').output.value",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "If Condition8",
+							"type": "IfCondition",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@greater(\n    int(substring(item().name,5,4)),\n    int(variables('MaxMMDD'))\n)",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "Set variable1",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MaxMMDD",
+											"value": {
+												"value": "@substring(item().name,5,4)",
+												"type": "Expression"
+											}
+										}
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Get Metadata OSGtoZIPAnn",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+								"type": "Expression"
+							},
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "ForEach5",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Get Metadata OSGtoZIPAnn",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Metadata OSGtoZIPAnn').output.childItems",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Delete5",
+							"type": "Delete",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_ZIP",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPAnn')",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Get Metadata OSGtoZIPMon",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+								"type": "Expression"
+							},
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "ForEach5_copy1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Get Metadata OSGtoZIPMon",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Metadata OSGtoZIPMon').output.childItems",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Delete6",
+							"type": "Delete",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@concat(variables('ETLFolderPAth'),'/OSGtoZIP','/OSGtoZIPMon')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						}
+					]
+				}
+			}
+		],
+		"variables": {
+			"SourceFilePath": {
+				"type": "String",
+				"defaultValue": "DNA/RPTS/1572/Transfer"
+			},
+			"SourceFileName": {
+				"type": "String"
+			},
+			"AnnualNumberStatements": {
+				"type": "Integer"
+			},
+			"JobFileContent": {
+				"type": "Array"
+			},
+			"JobFileString": {
+				"type": "String"
+			},
+			"FilesToBeZipped": {
+				"type": "Array",
+				"defaultValue": []
+			},
+			"ETLFolderPAth": {
+				"type": "String",
+				"defaultValue": "Outbound/OSG"
+			},
+			"ArchivePath": {
+				"type": "String",
+				"defaultValue": "Archive/OSG_Archive/Sent to OSG"
+			},
+			"MaxXmlSize": {
+				"type": "Integer",
+				"defaultValue": 0
+			},
+			"MaxXmlFileName": {
+				"type": "String"
+			},
+			"Copyname": {
+				"type": "String"
+			},
+			"UploadName": {
+				"type": "String"
+			},
+			"AnnualExtractName": {
+				"type": "String",
+				"defaultValue": "\"\""
+			},
+			"MonthlyExtractName": {
+				"type": "String"
+			},
+			"ExtractPath": {
+				"type": "String",
+				"defaultValue": "/Outbox/"
+			},
+			"MonthlyExtractRowCount": {
+				"type": "Integer"
+			},
+			"AnnualExtractRowCount": {
+				"type": "Integer",
+				"defaultValue": 0
+			},
+			"MonthlyMissingAccounts": {
+				"type": "Array"
+			},
+			"AnnualMissingAccounts": {
+				"type": "Array"
+			},
+			"MonthlyNumberStatements": {
+				"type": "Integer"
+			},
+			"AnnualXmlFileName": {
+				"type": "String",
+				"defaultValue": "\"\""
+			},
+			"MonthlyXmlFileName": {
+				"type": "String"
+			},
+			"MinXmlFileName": {
+				"type": "String"
+			},
+			"MinXmlFileSize": {
+				"type": "Integer",
+				"defaultValue": 0
+			},
+			"ifMXmlGTMRow": {
+				"type": "Boolean"
+			},
+			"ifAXmlGTARow": {
+				"type": "Boolean"
+			},
+			"FileNames": {
+				"type": "Array"
+			},
+			"MaxMMDD": {
+				"type": "String",
+				"defaultValue": "0000"
+			}
+		},
+		"folder": {
+			"name": "OSG"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-04-23T17:04:35Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

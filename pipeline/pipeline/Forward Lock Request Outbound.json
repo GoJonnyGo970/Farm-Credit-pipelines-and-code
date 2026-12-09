@@ -1,0 +1,819 @@
+{
+	"name": "Forward Lock Request Outbound",
+	"properties": {
+		"activities": [
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Until FL Request is produced",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Todays files').output.value",
+						"type": "Expression"
+					},
+					"isSequential": false,
+					"activities": [
+						{
+							"name": "Copy to Staging",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [
+								{
+									"name": "Source",
+									"value": "@{'CoBank'}/@{item().name}"
+								},
+								{
+									"name": "Destination",
+									"value": "@{pipeline().parameters.stagingPath}/@{item().name}"
+								}
+							],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true,
+										"deleteFilesAfterCompletion": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "PowerAutomate_SA_Binary_generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "CoBank",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Encryption",
+							"type": "AzureFunctionActivity",
+							"dependsOn": [
+								{
+									"activity": "Set encrypted filename",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"functionName": "CoBankFileEncrypt",
+								"body": {
+									"value": "{\n    \"OutPath\": \"@{concat('etl/', pipeline().parameters.stagingPath)}\",\n    \"filePath\": \"@{concat('etl/', pipeline().parameters.stagingPath, '/', item().name)}\"\n}",
+									"type": "Expression"
+								},
+								"method": "POST"
+							},
+							"linkedServiceName": {
+								"referenceName": "Func_ZipFileStream",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Create Archive file",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Encryption",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [
+								{
+									"name": "Source",
+									"value": "@{pipeline().parameters.stagingPath}/@{item().name}"
+								},
+								{
+									"name": "Destination",
+									"value": "@{pipeline().parameters.archivePath}/@{item().name}"
+								}
+							],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.archivePath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete Encrypted from Staging Directory_copy2",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Upload_to_CoBank",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('encryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						},
+						{
+							"name": "Delete informatica decrypted file",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Upload_to_CoBank",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "PowerAutomate_SA_Binary_generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "CoBank",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						},
+						{
+							"name": "Upload_to_CoBank",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Create Archive file",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [
+								{
+									"name": "Source",
+									"value": "@{pipeline().parameters.stagingPath}/@{variables('encryptedFileName')}"
+								},
+								{
+									"name": "Destination",
+									"value": "@{'incoming'}/@{variables('encryptedFileName')}"
+								}
+							],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"copyBehavior": "FlattenHierarchy",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": true
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('encryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "CoBank_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "incoming",
+										"name": {
+											"value": "@variables('encryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Validation Pipeline",
+							"description": "Validate lock request and remove empty Participation tag if necessary",
+							"type": "ExecutePipeline",
+							"dependsOn": [
+								{
+									"activity": "Copy to Staging",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"pipeline": {
+									"referenceName": "Lock_Request_Validation",
+									"type": "PipelineReference"
+								},
+								"waitOnCompletion": true,
+								"parameters": {
+									"path": {
+										"value": "@pipeline().parameters.stagingPath",
+										"type": "Expression"
+									},
+									"filename": {
+										"value": "@item().name",
+										"type": "Expression"
+									}
+								}
+							}
+						},
+						{
+							"name": "Insert Processed File Log",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Upload_to_CoBank",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "Datetime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item().name",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@variables('EncryptedFileName')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Delete decrypted from Staging",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Upload_to_CoBank",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						},
+						{
+							"name": "Set encrypted filename",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Validation Pipeline",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "encryptedFileName",
+								"value": {
+									"value": "@concat('940_FL_QRMFTPData_', formatDateTime(convertTimeZone(utcNow(), 'UTC', 'Mountain Standard Time'), 'yyyyMMdd'), '.xml.gpg')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Delete TempSource",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Upload_to_CoBank",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbound/CoBank/TempSource",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Set shouldRun",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "ProcessedFilesToday",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "shouldRun",
+					"value": {
+						"value": "@and(\n    not(\n        contains(\n            pipeline().globalParameters.Holidays,\n            formatDateTime(\n                convertTimeZone(\n                    utcNow(),\n                    'UTC',\n                    'Mountain Standard Time'\n                ),\n                'yyyy-MM-dd'\n            )\n        )\n    ),\n    equals(\n        activity('ProcessedFilesToday').output.count,\n        0\n    )\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ProcessedFilesToday",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SqlMISource",
+						"sqlReaderQuery": {
+							"value": "DECLARE @TodayLocal_YYYYMMDD VARCHAR(8) =\n  CONVERT(VARCHAR(8), SYSDATETIMEOFFSET() AT TIME ZONE 'Mountain Standard Time', 112);\n\nDECLARE @searchPattern VARCHAR(10) = \n  '%' + @TodayLocal_YYYYMMDD + '%';\n\nSELECT * \nFROM ProcessedFiles \nWHERE \n  ProcessedFileName LIKE @searchPattern AND\n  PipelineName = '@{pipeline().Pipeline}'",
+							"type": "Expression"
+						},
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "FCSC_SQL_Server_ProcessedFiles",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			},
+			{
+				"name": "No Files Alert",
+				"description": "If no file has been found yet, and there's no file in the current run, and it's past 18:20 Mountain time, fail the pipeline and trigger and alert.",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Until FL Request is produced",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@and(\n        variables('shouldRun'),\n        equals(\n            length(\n                activity('Todays files').output.value\n            ),\n            0\n        )\n    )\n   ",
+						"type": "Expression"
+					},
+					"ifTrueActivities": [
+						{
+							"name": "Fail if no files found",
+							"type": "Fail",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "Forward Lock Request File not found by 18:30",
+								"errorCode": "FORWARD_LOCK_REQUEST_FILE_NOT_FOUND_BY_CUTOFF"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Until FL Request is produced",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set shouldRun",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@or(\n    equals(\n        variables('fileCount'),\n        1\n    ),\n    not(\n        variables('shouldRun')\n    )\n)",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Set fileCount",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Todays files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "fileCount",
+								"value": {
+									"value": "@length(activity('Todays files').output.value)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If 940_ST_QRMis not  present wait 5",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Set fileCount",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@less(variables('fileCount'),1)",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "Wait1_copy1",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 300
+										}
+									}
+								]
+							}
+						},
+						{
+							"name": "Todays files",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "List FL Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('List FL Files').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@and(startswith(item().name, concat('940_FL_QRMFTPData_', formatDateTime(convertFromUtc(utcNow(), 'Mountain Standard Time'), 'yyyyMMdd'))),endswith(item().name,'xml'))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "List FL Files",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "PowerAutomate_SA_Binary_generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "CoBank",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						}
+					],
+					"timeout": "0.00:30:00"
+				}
+			}
+		],
+		"parameters": {
+			"stagingPath": {
+				"type": "string",
+				"defaultValue": "Outbound/CoBank/Staging"
+			},
+			"archivePath": {
+				"type": "string",
+				"defaultValue": "Archive/CoBank_Archive/Forward_Lock_Files/Request"
+			}
+		},
+		"variables": {
+			"encryptedFileName": {
+				"type": "String"
+			},
+			"shouldRun": {
+				"type": "Boolean",
+				"defaultValue": true
+			},
+			"fileCount": {
+				"type": "Integer",
+				"defaultValue": 0
+			}
+		},
+		"folder": {
+			"name": "CoBank/Forward Lock"
+		},
+		"annotations": [
+			"Development"
+		],
+		"lastPublishTime": "2026-03-02T00:55:12Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

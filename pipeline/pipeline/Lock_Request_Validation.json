@@ -1,0 +1,379 @@
+{
+	"name": "Lock_Request_Validation",
+	"properties": {
+		"description": "Validate lock request XML, attempt to remove empty Participation elements and re-validate if initial validation fails",
+		"activities": [
+			{
+				"name": "Remove Participation Element",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [
+					{
+						"activity": "lock_request_validation",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "fix_lock_file",
+					"body": {
+						"value": "{\n    \"path\": \"@{concat('/etl/', pipeline().parameters.path, '/', pipeline().parameters.filename)}\"\n}",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "If FL or ST",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "lock_request_validation_second_Attempt",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@contains(pipeline().parameters.filename,'ST')",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Set FL",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "requestType",
+								"value": "Forward Lock"
+							}
+						}
+					],
+					"ifTrueActivities": [
+						{
+							"name": "Set SAME DAY",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "requestType",
+								"value": "Same Day"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Get Affected accounts",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Affected accounts').output.affectedAccountNumbers",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Append account numbers",
+							"type": "AppendVariable",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "accountNumbers",
+								"value": {
+									"value": "@item()",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Copy TempSource",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "BinarySource",
+						"storeSettings": {
+							"type": "AzureFileStorageReadSettings",
+							"recursive": true
+						},
+						"formatSettings": {
+							"type": "BinaryReadSettings"
+						}
+					},
+					"sink": {
+						"type": "BinarySink",
+						"storeSettings": {
+							"type": "AzureFileStorageWriteSettings"
+						}
+					},
+					"enableStaging": false
+				},
+				"inputs": [
+					{
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.path",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@pipeline().parameters.filename",
+								"type": "Expression"
+							}
+						}
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.sourcePath",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@pipeline().parameters.filename",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "lock_request_validation",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "lock_request_validation",
+					"body": {
+						"value": "@json(concat('{\"filename\": \"', pipeline().parameters.filename, '\", \"path\": \"','/etl/', pipeline().parameters.path, '\"}'))",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "lock_request_validation_second_Attempt",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [
+					{
+						"activity": "Remove Participation Element",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "lock_request_validation",
+					"body": {
+						"value": "@json(concat('{\"filename\": \"', pipeline().parameters.filename, '\", \"path\": \"','/etl/', pipeline().parameters.path, '\"}'))",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Get Affected accounts",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [
+					{
+						"activity": "If FL or ST",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "lock_request_validation_get_accounts",
+					"body": {
+						"value": "@concat('{\n  \"filename\":\"', pipeline().parameters.filename,'\",',\n  '\"path\":\"/etl/',pipeline().parameters.path,'\"}')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Azure Function Remove accounts",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [
+					{
+						"activity": "Copy TempSource",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "Remove_XmlAccounts ",
+					"body": {
+						"value": "@concat(\n'{',\n'\"filePath\":\"',pipeline().parameters.path,'\",',\n'\"fileName\":\"',pipeline().parameters.filename,'\",',\n'\"accountNumbers\":',string(variables('accountNumbers')),\n'}'\n)",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "send notification",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [
+					{
+						"activity": "Azure Function Remove accounts",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "stfl_validation_notification",
+					"body": {
+						"value": "@json(concat('{\n\"fileName\":\"',pipeline().parameters.filename,'\",\n\"filePath\":\"/etl/',pipeline().parameters.sourcePath,'\",\n\"To\":', '\"Dataengineers@aglending.com;PricingAdmins@aglending.com;lendingsystemsupport@aglending.com;\nlendingsystems@aglending.com\"','\n\"validationErrors\":',activity('Get Affected accounts').output.affectedAccounts,'\n}'))",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			}
+		],
+		"parameters": {
+			"path": {
+				"type": "string"
+			},
+			"filename": {
+				"type": "string"
+			},
+			"sourcePath": {
+				"type": "string",
+				"defaultValue": "Outbound/CoBank/TempSource"
+			}
+		},
+		"variables": {
+			"requestType": {
+				"type": "String",
+				"defaultValue": "Same Day"
+			},
+			"accountNumbers": {
+				"type": "Array"
+			}
+		},
+		"folder": {
+			"name": "CoBank/Common"
+		},
+		"annotations": [
+			"Prod"
+		],
+		"lastPublishTime": "2026-02-24T17:26:17Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

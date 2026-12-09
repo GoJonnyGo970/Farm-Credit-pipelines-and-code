@@ -1,0 +1,113 @@
+{
+	"name": "PrePayment",
+	"properties": {
+		"activities": [
+			{
+				"name": "Set shouldRun",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "ShouldRun",
+					"value": {
+						"value": "@not(contains(\n            pipeline().globalParameters.Holidays,\n            formatDateTime(\n                convertTimeZone(\n                    utcNow(),\n                    'UTC',\n                    'Mountain Standard Time'\n                ),\n                'yyyy-MM-dd'\n            )\n        )\n    )",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "If Condition1",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Set shouldRun",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@variables('ShouldRun')",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Web1",
+							"type": "WebActivity",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"method": "POST",
+								"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+								"connectVia": {
+									"referenceName": "AutoResolveIntegrationRuntime",
+									"type": "IntegrationRuntimeReference"
+								},
+								"body": {
+									"value": "@json(concat('{\"FileName\":','\"Holiday\"' , ',\"message\": \"The Prepayment pipeline did not run due to the it being a Holiday:\",','\"To\": \"Dataengineers@aglending.com;Risk@aglending.com\",','\"Subject\":\"Prepayment did not run due to Holiday\"}'))",
+									"type": "Expression"
+								}
+							}
+						}
+					],
+					"ifTrueActivities": [
+						{
+							"name": "Execute PrePayment Worker",
+							"type": "ExecutePipeline",
+							"dependsOn": [],
+							"policy": {
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"pipeline": {
+									"referenceName": "Prepayment Worker",
+									"type": "PipelineReference"
+								},
+								"waitOnCompletion": true,
+								"parameters": {
+									"ShouldRun": {
+										"value": "@variables('ShouldRun')",
+										"type": "Expression"
+									}
+								}
+							}
+						}
+					]
+				}
+			}
+		],
+		"variables": {
+			"ShouldRun": {
+				"type": "Boolean",
+				"defaultValue": true
+			},
+			"fileCount": {
+				"type": "Integer",
+				"defaultValue": 0
+			},
+			"decryptedFileName": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "Prepayment"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-25T05:12:40Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

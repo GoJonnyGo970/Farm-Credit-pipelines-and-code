@@ -1,0 +1,473 @@
+{
+	"name": "Vendor OFAC",
+	"properties": {
+		"activities": [
+			{
+				"name": "Get Metadata from P drive",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "P_Drive_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": "/Home/iwpasp.aglending/Outbound",
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "SftpReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false,
+						"disableChunking": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "Filter OFAC",
+				"type": "Filter",
+				"dependsOn": [
+					{
+						"activity": "Get Metadata from P drive",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Metadata from P drive').output.childItems",
+						"type": "Expression"
+					},
+					"condition": {
+						"value": "@contains(item().name, 'OFAC_AP Vendors')",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Filter OFAC",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter OFAC').output.value",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Copy from SFG Outbox to Sunstream",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Wait1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"copyBehavior": "FlattenHierarchy",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "H_Drive_CVIEWRPTS_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbox",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "Sunsteam_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "OFAC",
+										"name": "90-OFAC_AP_Vendors.csv"
+									}
+								}
+							]
+						},
+						{
+							"name": "Create Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy from SFG Outbox to Sunstream",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"maxConcurrentConnections": 1,
+										"recursive": true,
+										"deleteFilesAfterCompletion": false,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "P_Drive_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Home/iwpasp.aglending/Outbound",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Archive/OFAC/Vendors",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete sourch file from P drive",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Create Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "P_Drive_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Home/iwpasp.aglending/Outbound",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								}
+							}
+						},
+						{
+							"name": "Copy data from p drive to SFG Outbox",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "P_Drive_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Home/iwpasp.aglending/Outbound",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "H_Drive_CVIEWRPTS_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbox",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete File from SFG",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Create Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "H_Drive_CVIEWRPTS_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbox",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								}
+							}
+						},
+						{
+							"name": "Wait1",
+							"type": "Wait",
+							"dependsOn": [
+								{
+									"activity": "Copy data from p drive to SFG Outbox",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"waitTimeInSeconds": 5
+							}
+						},
+						{
+							"name": "Log successful pipeline run",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Create Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertFromUtc(utcNow(), 'Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "DateTime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item().name",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "90-OFAC_AP_Vendors.csv",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Notify Risk",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/notify_risk/triggers/ADF_Trigger/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FADF_Trigger%2Frun&sv=1.0&sig=O1xigynnH_XOqXKZJUeYLS8L7m3nx-_WINDewxKsSog",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"value": "@json('{\"fileName\": \"90-OFAC_AP_Vendors.csv\", \"subject\": \"Vendor OFAC successfully delivered\", \"message\": \"Vendor OFAC file was successfully found and delivered to SunStream SFTP for AgriBank\"}')",
+						"type": "Expression"
+					}
+				}
+			}
+		],
+		"folder": {
+			"name": "OFAC"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-16T17:04:36Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

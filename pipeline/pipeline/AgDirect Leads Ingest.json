@@ -1,0 +1,194 @@
+{
+	"name": "AgDirect Leads Ingest",
+	"properties": {
+		"activities": [
+			{
+				"name": "Each AgDirect File",
+				"type": "ForEach",
+				"dependsOn": [],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@pipeline().parameters.fileNames",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Set current file",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "currentFile",
+								"value": {
+									"value": "@concat(\n    item(),\n    formatDateTime(\n        convertFromUtc(\n            utcNow(),\n            'Mountain Standard Time'\n        ),\n        'yyyyMMdd'\n    ),\n    '.txt'\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Copy to NAS",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Set current file",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": true
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "AgDirect_SFTP_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.agDirectSftpPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('currentFile')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "Business Dev/AgDirect/Leads",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('currentFile')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Log processed file",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy to NAS",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "DateTime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@variables('currentFile')",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@variables('currentFile')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			}
+		],
+		"parameters": {
+			"fileNames": {
+				"type": "array",
+				"defaultValue": [
+					"AgDirectReferral1_",
+					"AgDirectReferral2_",
+					"AgDirectReferral3_",
+					"AgDirectAssets_"
+				]
+			},
+			"agDirectSftpPath": {
+				"type": "string",
+				"defaultValue": "ToSouthernColorado"
+			}
+		},
+		"variables": {
+			"currentFile": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "AgDirect"
+		},
+		"annotations": []
+	}
+}

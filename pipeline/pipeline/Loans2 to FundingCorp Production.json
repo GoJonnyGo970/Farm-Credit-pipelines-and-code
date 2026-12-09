@@ -1,0 +1,450 @@
+{
+	"name": "Loans2 to FundingCorp Production",
+	"properties": {
+		"activities": [
+			{
+				"name": "List ST files",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.folderPathParam",
+								"type": "Expression"
+							},
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "Todays files",
+				"type": "Filter",
+				"dependsOn": [
+					{
+						"activity": "List ST files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					},
+					{
+						"activity": "Set SourceFileName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('List ST files').output.childItems",
+						"type": "Expression"
+					},
+					"condition": {
+						"value": "@equals(item().name, variables('SourceFileName'))",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "No Files Alert",
+				"description": "If no file has been found yet, and there's no file in the current run, and it's past 18:30 Mountain time, fail the pipeline and trigger and alert.",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Todays files",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@equals(length(activity('Todays files').output.value),0)",
+						"type": "Expression"
+					},
+					"ifTrueActivities": [
+						{
+							"name": "Fail if no files found",
+							"type": "Fail",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "Same Day Lock Request File not found by 18:30",
+								"errorCode": "SAME_DAY_LOCK_REQUEST_FILE_NOT_FOUND_BY_CUTOFF"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Encrypt Fundcorp",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [
+					{
+						"activity": "Todays files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					},
+					{
+						"activity": "Set encryptedFileName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "Fundingcorp_Encrypt",
+					"body": {
+						"value": "\n{\n  \"OutPath\": \"@{concat('etl/', trim(pipeline().parameters.FundcorpfolderPathParam))}\",\n  \"filePath\": \"@{concat('etl/', trim(pipeline().parameters.folderPathParam), '/', trim(variables('SourceFileName')))}\",\n  \"outFilePath\": \"@{concat('etl/', trim(pipeline().parameters.FundcorpfolderPathParam), '/', trim(variables('encryptedFileName')))}\"\n}\n\n",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Create Archive Fundcorp",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "Upload_to_Fundcorp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "BinarySource",
+						"storeSettings": {
+							"type": "AzureFileStorageReadSettings",
+							"recursive": true
+						},
+						"formatSettings": {
+							"type": "BinaryReadSettings"
+						}
+					},
+					"sink": {
+						"type": "BinarySink",
+						"storeSettings": {
+							"type": "AzureFileStorageWriteSettings",
+							"copyBehavior": "FlattenHierarchy"
+						}
+					},
+					"enableStaging": false
+				},
+				"inputs": [
+					{
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.FundcorpfolderPathParam",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('encryptedFileName')",
+								"type": "Expression"
+							}
+						}
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.Fundcorp_Archive",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('encryptedFileName')",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "Upload_to_Fundcorp",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "Get Metadata Fundcorp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "BinarySource",
+						"storeSettings": {
+							"type": "AzureFileStorageReadSettings",
+							"recursive": true,
+							"deleteFilesAfterCompletion": false
+						},
+						"formatSettings": {
+							"type": "BinaryReadSettings"
+						}
+					},
+					"sink": {
+						"type": "BinarySink",
+						"storeSettings": {
+							"type": "SftpWriteSettings",
+							"copyBehavior": "FlattenHierarchy",
+							"operationTimeout": "01:00:00",
+							"useTempFileRename": true
+						}
+					},
+					"enableStaging": false
+				},
+				"inputs": [
+					{
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.FundcorpfolderPathParam",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('encryptedFileName')",
+								"type": "Expression"
+							}
+						}
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "FundingCorp_SFTP_Binary_Prod",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": ".",
+							"name": {
+								"value": "@variables('encryptedFileName')",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "Set encryptedFileName",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "encryptedFileName",
+					"value": {
+						"value": "@concat(\n'940_',\nformatDateTime(\n    addDays(\n        startOfMonth(convertFromUtc(utcNow(),'Mountain Standard Time')),\n        -1\n    ),\n'yyyy-MM-dd'),\n'_22_v4.3.xml.gpg'\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Set SourceFileName",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "SourceFileName",
+					"value": {
+						"value": "@concat(\n'940_',\nformatDateTime(\n    addDays(\n        startOfMonth(convertFromUtc(utcNow(),'Mountain Standard Time')),\n        -1\n    ),\n'yyyy-MM-dd'),\n'_22_v4.3.xml'\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Get Metadata Fundcorp",
+				"type": "GetMetadata",
+				"dependsOn": [
+					{
+						"activity": "Encrypt Fundcorp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.FundcorpfolderPathParam",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('encryptedFileName')",
+								"type": "Expression"
+							}
+						}
+					},
+					"fieldList": [
+						"itemName"
+					],
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "Delete1",
+				"type": "Delete",
+				"dependsOn": [
+					{
+						"activity": "Create Archive Fundcorp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.FundcorpfolderPathParam",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('encryptedFileName')",
+								"type": "Expression"
+							}
+						}
+					},
+					"enableLogging": false,
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					}
+				}
+			}
+		],
+		"parameters": {
+			"folderPathParam": {
+				"type": "string",
+				"defaultValue": "Outbound/Reports/Loans2"
+			},
+			"FCAfolderPathParam": {
+				"type": "string",
+				"defaultValue": "Outbound/Reports/Loans2/FCA"
+			},
+			"FundcorpfolderPathParam": {
+				"type": "string",
+				"defaultValue": "Outbound/Reports/Loans2/Fundcorp"
+			},
+			"FCA_Archive": {
+				"type": "string",
+				"defaultValue": "Archive/CoBank_Archive/Loans2_Files/FCA_Archive"
+			},
+			"Fundcorp_Archive": {
+				"type": "string",
+				"defaultValue": "Archive/CoBank_Archive/Loans2_Files/Fundcorp_Archive"
+			}
+		},
+		"variables": {
+			"CreateFileName": {
+				"type": "String",
+				"defaultValue": "@concat('940_ST_QRMFTPData_', formatDateTime(convertTimeZone(utcNow(), 'UTC', 'Mountain Standard Time'), 'yyyyMMdd'))"
+			},
+			"encryptedFileName": {
+				"type": "String"
+			},
+			"SourceFileName": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "Funding Corp"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-02-28T00:04:29Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

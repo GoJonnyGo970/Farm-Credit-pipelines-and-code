@@ -1,0 +1,1047 @@
+{
+	"name": "Same Day Return Inbound",
+	"properties": {
+		"activities": [
+			{
+				"name": "Snowflake- TSK_FCSC_INTERNAL_PRICING_FILES_ROO",
+				"type": "Script",
+				"dependsOn": [
+					{
+						"activity": "Each ST Return File",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.01:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"linkedServiceName": {
+					"referenceName": "Snowflake_FCSC_Sandbox_DB",
+					"type": "LinkedServiceReference"
+				},
+				"typeProperties": {
+					"scripts": [
+						{
+							"type": "Query",
+							"text": "\n\nEXECUTE TASK FCSC_SANDBOX_DB.PUBLIC.TSK_FCSC_INTERNAL_SAME_DAY_LOCK_RETURN_LOAD\n"
+						}
+					],
+					"scriptBlockExecutionTimeout": "02:00:00",
+					"treatDecimalAsString": false
+				}
+			},
+			{
+				"name": "Set RateExtractName",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Snowflake- TSK_FCSC_INTERNAL_PRICING_FILES_ROO",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "RateExtractName",
+					"value": {
+						"value": "@concat('ftp_rate_extract_', formatDateTime(convertFromUtc(utcNow(), 'Mountain Standard Time'), 'yyyy-MM-dd'), '.csv')",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "wholesale rate extract to DNA failed",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Trigger_wholesale_rate_files_pipeline_copy",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "wholesale rate extract to DNA failed",
+					"errorCode": "422"
+				}
+			},
+			{
+				"name": "Trigger_wholesale_rate_files_pipeline_copy",
+				"type": "ExecutePipeline",
+				"dependsOn": [
+					{
+						"activity": "Until_Wait_For_ftp_Rate_Files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"pipeline": {
+						"referenceName": "Wholesale_Rate_Files_Extract",
+						"type": "PipelineReference"
+					},
+					"waitOnCompletion": true
+				}
+			},
+			{
+				"name": "Fail wholesale rate extract",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Until_Wait_For_ftp_Rate_Files",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "Fail wholesale rate extract",
+					"errorCode": "404"
+				}
+			},
+			{
+				"name": "Until_Wait_For_ftp_Rate_Files",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set RateExtractName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@equals(activity('Get_Metadata_ftp').output.exists, true)",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Get_Metadata_ftp",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"retry": 0,
+								"retryIntervalInSeconds": 300,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('RateExtractName')",
+											"type": "Expression"
+										}
+									}
+								},
+								"fieldList": [
+									"exists"
+								],
+								"storeSettings": {
+									"type": "AzureBlobStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "If ftp rate file exists",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Get_Metadata_ftp",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@activity('Get_Metadata_ftp').output.exists",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Wait2_5 minutes",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 300
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Wait1_copy1",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 1
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.00:20:00"
+				}
+			},
+			{
+				"name": "Delete Decrypted from Staging Directory",
+				"type": "Delete",
+				"dependsOn": [
+					{
+						"activity": "Trigger_wholesale_rate_files_pipeline_copy",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.stagingPath",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('decryptedFileName')",
+								"type": "Expression"
+							}
+						}
+					},
+					"enableLogging": false,
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					}
+				}
+			},
+			{
+				"name": "Check every 5 minutes until 940_ST_QRMReturn shows",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set shouldRun",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@or(\n    equals(\n        variables('fileCount'),\n        1\n    ),\n    not(\n        variables('shouldRun')\n    )\n)",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "List Outgoing Folder",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "CoBank_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "outgoing",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Todays Files",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "List Outgoing Folder",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('List Outgoing Folder').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@contains(\n    item().name,\n    concat(\n        '940_ST_QRMReturn_',\n        formatDateTime(\n            convertFromUtc(\n                utcNow(),\n                'Mountain Standard Time'\n            ), \n            'yyyyMMdd'\n        )\n    )\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Set fileCount",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Todays Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "fileCount",
+								"value": {
+									"value": "@length(activity('Todays Files').output.value)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If 940_ST_QRMReturn is not  present wait 5",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Set fileCount",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@less(variables('fileCount'),1)",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "Wait1",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 300
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.01:00:00"
+				}
+			},
+			{
+				"name": "Each ST Return File",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Check every 5 minutes until 940_ST_QRMReturn shows",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Todays Files').output.value",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Decryption",
+							"type": "AzureFunctionActivity",
+							"dependsOn": [
+								{
+									"activity": "Copy Same Day File to ETL SA",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"functionName": "PricingFileDecrypt",
+								"body": {
+									"value": "{\n    \"filename\": \"@{item().name}\",\n    \"folderPath\": \"@{concat('etl/', pipeline().parameters.stagingPath)}\",\n    \"filePath\": \"@{concat('etl/', pipeline().parameters.stagingPath, '/', item().name)}\"\n}",
+									"type": "Expression"
+								},
+								"method": "POST"
+							},
+							"linkedServiceName": {
+								"referenceName": "Func_ZipFileStream",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Copy Same Day File to ETL SA",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "decryptedFilename",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [
+								{
+									"name": "Source",
+									"value": "@{'outgoing'}/@{item().name}"
+								},
+								{
+									"name": "Destination",
+									"value": "@{pipeline().parameters.stagingPath}/@{item().name}"
+								}
+							],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": false,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"maxConcurrentConnections": 1,
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CoBank_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "outgoing",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "decryptedFilename",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "decryptedFileName",
+								"value": {
+									"value": "@concat('940_ST_QRMReturn_', formatDateTime(convertTimeZone(utcNow(), 'UTC', 'Mountain Standard Time'), 'yyyyMMdd'), '.xml')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Create Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Decryption",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [
+								{
+									"name": "Source",
+									"value": "@{pipeline().parameters.stagingPath}/@{variables('decryptedFileName')}"
+								},
+								{
+									"name": "Destination",
+									"value": "@{pipeline().parameters.archivePath}/@{variables('decryptedFileName')}"
+								}
+							],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('decryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.archivePath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('decryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Copy to informatica",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Create Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [
+								{
+									"name": "Source",
+									"value": "@{pipeline().parameters.stagingPath}/@{variables('decryptedFileName')}"
+								},
+								{
+									"name": "Destination",
+									"value": "@{'CoBank/Sandbox'}/@{pipeline().parameters.informaticaFileName}"
+								}
+							],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('decryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "PowerAutomate_SA_Binary_generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/nCino/CoBank",
+										"name": {
+											"value": "@pipeline().parameters.informaticaFileName",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete from SFTP",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Copy Same Day File to ETL SA",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "CoBank_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "outgoing",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								}
+							}
+						},
+						{
+							"name": "ST_Return_To_Snowblob",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Decryption",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [
+								{
+									"name": "Source",
+									"value": "@{pipeline().parameters.stagingPath}/@{variables('decryptedFileName')}"
+								},
+								{
+									"name": "Destination",
+									"value": "snow-etl/@{'Input/Same_Day'}/@{variables('decryptedFileName')}"
+								}
+							],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureBlobStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('decryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Input/Same_Day",
+										"name": {
+											"value": "@variables('decryptedFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete Encrypted from Staging Directory",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Copy to informatica",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@concat('940_ST_QRMReturn_', formatDateTime(\n            convertFromUtc(\n                utcNow(),\n                'Mountain Standard Time'\n            ), \n            'yyyyMMdd'\n        ),'.xml.gpg')",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						},
+						{
+							"name": "Insert Processed File Log",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "ST_Return_To_Snowblob",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "Datetime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item().name",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@variables('decryptedFileName')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Set shouldRun",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "ProcessedFilesToday",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "shouldRun",
+					"value": {
+						"value": "@and(\n    not(\n        contains(\n            pipeline().globalParameters.Holidays,\n            formatDateTime(\n                convertTimeZone(\n                    utcNow(),\n                    'UTC',\n                    'Mountain Standard Time'\n                ),\n                'yyyy-MM-dd'\n            )\n        )\n    ),\n    equals(\n        activity('ProcessedFilesToday').output.count,\n        0\n    )\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ProcessedFilesToday",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SqlMISource",
+						"sqlReaderQuery": {
+							"value": "DECLARE @TodayLocal_YYYYMMDD VARCHAR(8) =\n  CONVERT(VARCHAR(8), SYSDATETIMEOFFSET() AT TIME ZONE 'Mountain Standard Time', 112);\n\nDECLARE @searchPattern VARCHAR(10) = \n  '%' + @TodayLocal_YYYYMMDD + '%';\n\nSELECT * \nFROM ProcessedFiles \nWHERE \n  ProcessedFileName LIKE @searchPattern AND\n  PipelineName = '@{pipeline().Pipeline}'",
+							"type": "Expression"
+						},
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "FCSC_SQL_Server_ProcessedFiles",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			},
+			{
+				"name": "No Files Alert",
+				"description": "If no file has been found yet, and there's no file in the current run, and it's past 18:20 Mountain time, fail the pipeline and trigger and alert.",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Check every 5 minutes until 940_ST_QRMReturn shows",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@and(\n        variables('shouldRun'),\n        equals(\n            length(\n                activity('Todays Files').output.value\n            ),\n            0\n        )\n    )",
+						"type": "Expression"
+					},
+					"ifTrueActivities": [
+						{
+							"name": "Fail if no files found",
+							"type": "Fail",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "Same Day Return File not found by 19:30",
+								"errorCode": "SAME_DAY_RETURN_FILE_NOT_FOUND_BY_CUTOFF"
+							}
+						}
+					]
+				}
+			}
+		],
+		"policy": {
+			"elapsedTimeMetric": {
+				"duration": "0.01:00:00"
+			}
+		},
+		"parameters": {
+			"informaticaFileName": {
+				"type": "string",
+				"defaultValue": "940_ST_QRMReturn.xml"
+			},
+			"stagingPath": {
+				"type": "string",
+				"defaultValue": "InBound/CoBank/Same_Day_files/Staging"
+			},
+			"archivePath": {
+				"type": "string",
+				"defaultValue": "Archive/CoBank_Archive/Same_Day_Files/Return"
+			}
+		},
+		"variables": {
+			"decryptedFileName": {
+				"type": "String"
+			},
+			"RateExtractName": {
+				"type": "String"
+			},
+			"fileCount": {
+				"type": "Integer",
+				"defaultValue": 0
+			},
+			"shouldRun": {
+				"type": "Boolean",
+				"defaultValue": true
+			}
+		},
+		"folder": {
+			"name": "CoBank/Same Day"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-13T01:49:21Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

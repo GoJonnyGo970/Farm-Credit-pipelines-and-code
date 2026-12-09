@@ -1,0 +1,329 @@
+{
+	"name": "OLB Interest Paid YTD",
+	"properties": {
+		"activities": [
+			{
+				"name": "Set variable for SFG_DataCenter",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "SFG file name",
+					"value": {
+						"value": "@concat('1572.USER.',\n    formatDateTime(convertFromUtc(utcNow(),'Mountain Standard Time'),'MMdd'),\n    '.1.CSV@dnaappwx.intjc.xfrp'\n)\n\n\n\n\n",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Set variable for Archive",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Copy_For_SFG_Datacenter",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "Archive file name",
+					"value": {
+						"value": "@concat('OLB_Interest_paid_YTD.',\n    formatDateTime(convertFromUtc(utcNow(),'Mountain Standard Time'),'MMdd'),\n    '.csv'\n)\n",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Copy_Archive",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "Set variable for Archive",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SnowflakeV2Source",
+						"query": "with maxdate as (\r\n    select max(DATE_PRODUCTION) as max_date from FISERV_LOAN\r\n)\r\nselect\r\n'A' AS Update_Entity_Type,\r\n 'NULL' AS Entity_Number_Ref,\r\n FL.ACCOUNT_NUMBER as Entity_Number,\r\n'OBAI' as User_Field_Code,\r\n FL.int_accr_amt::number(20,2) as User_Field_Value,\r\n -- FL.int_accr_amt,\r\n 'U' as User_Field_Action\r\nfrom FISERV_LOAN FL\r\ncross join maxdate m\r\n where \r\nFL.ACCOUNT_STATUS_CODE IN ('ACT', 'NPFM') \r\n--account_number=176265578\r\nand case when m.max_date::date= current_date() then DATE_PRODUCTION::DATE = CURRENT_DATE()\r\n         when m.max_date::date =current_date()-1 then DATE_PRODUCTION::DATE = CURRENT_DATE()-1\r\n         else DATE_PRODUCTION::DATE=m.max_date::date\r\n         end\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n    \r\n\r\n",
+						"exportSettings": {
+							"type": "SnowflakeExportCopyCommand",
+							"storageIntegration": "SNOW_BLOB"
+						}
+					},
+					"sink": {
+						"type": "DelimitedTextSink",
+						"storeSettings": {
+							"type": "AzureFileStorageWriteSettings",
+							"copyBehavior": "FlattenHierarchy"
+						},
+						"formatSettings": {
+							"type": "DelimitedTextWriteSettings",
+							"quoteAllText": true,
+							"fileExtension": ".txt"
+						}
+					},
+					"enableStaging": true,
+					"stagingSettings": {
+						"linkedServiceName": {
+							"referenceName": "Snow_Blob",
+							"type": "LinkedServiceReference"
+						},
+						"path": "snow-etl/Output/Trust&ReserveFunds"
+					},
+					"translator": {
+						"type": "TabularTranslator",
+						"mappings": [
+							{
+								"source": {
+									"name": "UPDATE_ENTITY_TYPE"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 1
+								}
+							},
+							{
+								"source": {
+									"name": "ENTITY_NUMBER_REF"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 2
+								}
+							},
+							{
+								"source": {
+									"name": "ENTITY_NUMBER"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 3
+								}
+							},
+							{
+								"source": {
+									"name": "USER_FIELD_CODE"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 4
+								}
+							},
+							{
+								"source": {
+									"name": "USER_FIELD_VALUE"
+								},
+								"sink": {
+									"type": "Decimal",
+									"ordinal": 5
+								}
+							},
+							{
+								"source": {
+									"name": "USER_FIELD_ACTION"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 6
+								}
+							}
+						]
+					}
+				},
+				"inputs": [
+					{
+						"referenceName": "F_S_FCSC_INTERNAL_PSUSER_OBAI",
+						"type": "DatasetReference"
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "FCSC_FS_ETL_Root_CSV",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@variables('Archive Path')",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('Archive file name')",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "Copy_For_SFG_Datacenter",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "Set variable for SFG_DataCenter",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SnowflakeV2Source",
+						"query": "with maxdate as (\n    select max(DATE_PRODUCTION) as max_date from FISERV_LOAN\n)\nselect\n'A' AS Update_Entity_Type,\n 'NULL' AS Entity_Number_Ref,\n FL.ACCOUNT_NUMBER as Entity_Number,\n'OBAI' as User_Field_Code,\n FL.int_accr_amt::number(20,2) as User_Field_Value,\n -- FL.int_accr_amt,\n 'U' as User_Field_Action\nfrom FISERV_LOAN FL\ncross join maxdate m\n where \nFL.ACCOUNT_STATUS_CODE IN ('ACT', 'NPFM') \n--account_number=176265578\nand case when m.max_date::date= current_date() then DATE_PRODUCTION::DATE = CURRENT_DATE()\n         when m.max_date::date =current_date()-1 then DATE_PRODUCTION::DATE = CURRENT_DATE()-1\n         else DATE_PRODUCTION::DATE=m.max_date::date\n         end\n\n",
+						"exportSettings": {
+							"type": "SnowflakeExportCopyCommand",
+							"storageIntegration": "SNOW_BLOB"
+						}
+					},
+					"sink": {
+						"type": "DelimitedTextSink",
+						"storeSettings": {
+							"type": "SftpWriteSettings",
+							"copyBehavior": "FlattenHierarchy",
+							"operationTimeout": "01:00:00",
+							"useTempFileRename": false
+						},
+						"formatSettings": {
+							"type": "DelimitedTextWriteSettings",
+							"quoteAllText": true,
+							"fileExtension": ".txt"
+						}
+					},
+					"enableStaging": true,
+					"stagingSettings": {
+						"linkedServiceName": {
+							"referenceName": "Snow_Blob",
+							"type": "LinkedServiceReference"
+						},
+						"path": "snow-etl/Output"
+					}
+				},
+				"inputs": [
+					{
+						"referenceName": "F_S_FCSC_INTERNAL_PSUSER_OBAI",
+						"type": "DatasetReference"
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "DS_SFG_Datacenter_CSV",
+						"type": "DatasetReference",
+						"parameters": {
+							"Path": "Inbox",
+							"Name": {
+								"value": "@variables('SFG file name')",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "Insert Processed File Log",
+				"type": "SqlServerStoredProcedure",
+				"dependsOn": [
+					{
+						"activity": "Copy_Archive",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"storedProcedureName": "[dbo].[InsertProcessedFile]",
+					"storedProcedureParameters": {
+						"DateProcessed": {
+							"value": {
+								"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+								"type": "Expression"
+							},
+							"type": "Datetime"
+						},
+						"OriginalFileName": {
+							"value": {
+								"value": "@variables('SFG file name')",
+								"type": "Expression"
+							},
+							"type": "String"
+						},
+						"PipelineName": {
+							"value": {
+								"value": "@pipeline().Pipeline",
+								"type": "Expression"
+							},
+							"type": "String"
+						},
+						"ProcessedFileName": {
+							"value": {
+								"value": "@variables('Archive file name')",
+								"type": "Expression"
+							},
+							"type": "String"
+						}
+					}
+				},
+				"linkedServiceName": {
+					"referenceName": "SQL_MI_Aglending",
+					"type": "LinkedServiceReference"
+				}
+			}
+		],
+		"concurrency": 5,
+		"variables": {
+			"Archive file name": {
+				"type": "String"
+			},
+			"SFG file name": {
+				"type": "String"
+			},
+			"staging_file_name": {
+				"type": "String"
+			},
+			"Archive Path": {
+				"type": "String",
+				"defaultValue": "Archive/OLB_Interest_paid_YTD"
+			}
+		},
+		"folder": {
+			"name": "PS_Userfield"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-02-23T23:06:45Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

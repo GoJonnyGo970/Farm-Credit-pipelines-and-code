@@ -1,0 +1,600 @@
+{
+	"name": "Wholesale_Rate_Files_Extract",
+	"properties": {
+		"activities": [
+			{
+				"name": "Reset_IterSteps_Ftp",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "iterSteps",
+					"value": []
+				}
+			},
+			{
+				"name": "Reset_MatchFound_Ftp",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset_IterSteps_Ftp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "matchFound",
+					"value": false
+				}
+			},
+			{
+				"name": "Set_FilePrefix_Ftp",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset_MatchFound_Ftp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "filePrefix",
+					"value": "ftp"
+				}
+			},
+			{
+				"name": "FindLatestAvailableFile_Ftp",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set_FilePrefix_Ftp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@or(variables('matchFound'), greaterOrEquals(length(variables('iterSteps')),4))",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Set_Offset_From_Length_Ftp",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "offsetDays",
+								"value": {
+									"value": "@string(length(variables('iterSteps')))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Build_Candidate_Filename_Ftp",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Set_Offset_From_Length_Ftp",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "candidateFileName",
+								"value": {
+									"value": "@concat(variables('filePrefix'), '_rate_extract_', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'yyyy-MM-dd'), '.csv')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Set_SinkName_Wholesale",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Build_Candidate_Filename_Ftp",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "sink_file_wholesale",
+								"value": {
+									"value": "@concat('1572.WHOLESALE.', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'), '.CSV@dnaappwx.intjc.xfrp')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "List_Files_Ftp",
+							"type": "GetMetadata",
+							"dependsOn": [
+								{
+									"activity": "Set_SinkName_Wholesale",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "AzureBlobStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Filter_Candidate_Ftp",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "List_Files_Ftp",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('List_Files_Ftp').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@equals(item().name, variables('candidateFileName'))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "FoundCheck_Ftp",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Filter_Candidate_Ftp",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@greater(length(activity('Filter_Candidate_Ftp').output.value), 0)",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Append_IterStep_Ftp",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "iterSteps",
+											"value": "x"
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Set_Result_Filename_Ftp",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "result_file",
+											"value": {
+												"value": "@variables('candidateFileName')",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Mark_Found_Ftp",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "matchFound",
+											"value": true
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.12:00:00"
+				}
+			},
+			{
+				"name": "HasFileCheck_Ftp",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "FindLatestAvailableFile_Ftp",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@equals(variables('matchFound'), true)",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Fail_No_File_Within_Lookback_Ftp",
+							"type": "Fail",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "No file matching ftp_rate_extract_yyyy-MM-dd.csv found in Output/Rate_Files from today going back a maximum of 7 days.",
+								"errorCode": "FileNotFound"
+							}
+						}
+					],
+					"ifTrueActivities": [
+						{
+							"name": "Copy_to_SFTP_Ftp",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "DelimitedTextSource",
+									"storeSettings": {
+										"type": "AzureBlobStorageReadSettings",
+										"recursive": true,
+										"enablePartitionDiscovery": false
+									},
+									"formatSettings": {
+										"type": "DelimitedTextReadSettings"
+									}
+								},
+								"sink": {
+									"type": "DelimitedTextSink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"copyBehavior": "FlattenHierarchy",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									},
+									"formatSettings": {
+										"type": "DelimitedTextWriteSettings",
+										"quoteAllText": true,
+										"fileExtension": ".txt"
+									}
+								},
+								"enableStaging": false,
+								"translator": {
+									"type": "TabularTranslator",
+									"mappings": [
+										{
+											"source": {
+												"name": "ACCOUNT_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Column 1"
+											}
+										},
+										{
+											"source": {
+												"name": "FTP_RATE",
+												"type": "Decimal",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Column 2"
+											}
+										}
+									],
+									"typeConversion": true,
+									"typeConversionSettings": {
+										"allowDataTruncation": true,
+										"treatBooleanAsNumber": false
+									}
+								}
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_SnowFlake_Blob_Csv",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "DS_SFG_Datacenter_CSV",
+									"type": "DatasetReference",
+									"parameters": {
+										"Path": "Inbox",
+										"Name": {
+											"value": "@concat('1572.WHOLESALE.', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'), '.CSV@dnaappwx.intjc.xfrp')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Copy to Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy_to_SFTP_Ftp",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "DelimitedTextSource",
+									"storeSettings": {
+										"type": "AzureBlobStorageReadSettings",
+										"recursive": true,
+										"enablePartitionDiscovery": false
+									},
+									"formatSettings": {
+										"type": "DelimitedTextReadSettings"
+									}
+								},
+								"sink": {
+									"type": "DelimitedTextSink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									},
+									"formatSettings": {
+										"type": "DelimitedTextWriteSettings",
+										"quoteAllText": true,
+										"fileExtension": ".txt"
+									}
+								},
+								"enableStaging": false,
+								"translator": {
+									"type": "TabularTranslator",
+									"mappings": [
+										{
+											"source": {
+												"name": "ACCOUNT_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"type": "String",
+												"physicalType": "String",
+												"ordinal": 1
+											}
+										},
+										{
+											"source": {
+												"name": "FTP_RATE",
+												"type": "Decimal",
+												"physicalType": "String"
+											},
+											"sink": {
+												"type": "String",
+												"physicalType": "String",
+												"ordinal": 2
+											}
+										}
+									],
+									"typeConversion": true,
+									"typeConversionSettings": {
+										"allowDataTruncation": true,
+										"treatBooleanAsNumber": false
+									}
+								}
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_SnowFlake_Blob_Csv",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_FS_ETL_Root_CSV",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Archive/Wholesale_Update_Archive",
+										"name": {
+											"value": "@concat('1572.WHOLESALE.', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'), '.CSV@dnaappwx.intjc.xfrp')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Insert Processed File Log_copy1",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy to Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "Datetime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@concat('1572.WHOLESALE.', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'), '.CSV@dnaappwx.intjc.xfrp')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			}
+		],
+		"concurrency": 1,
+		"variables": {
+			"iterSteps": {
+				"type": "Array"
+			},
+			"matchFound": {
+				"type": "Boolean"
+			},
+			"candidateFileName": {
+				"type": "String"
+			},
+			"result_file": {
+				"type": "String"
+			},
+			"offsetDays": {
+				"type": "String"
+			},
+			"filePrefix": {
+				"type": "String"
+			},
+			"sink_file_wholesale": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "CoBank/Same Day"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-05T23:43:43Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

@@ -1,0 +1,536 @@
+{
+	"name": "FCCG_to_Snowflake",
+	"properties": {
+		"activities": [
+			{
+				"name": "Get Data-Flow Files",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_Data_Flow_Excel",
+						"type": "DatasetReference",
+						"parameters": {
+							"container": {
+								"value": "@pipeline().parameters.container",
+								"type": "Expression"
+							},
+							"path": {
+								"value": "@pipeline().parameters.path",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "*",
+								"type": "Expression"
+							}
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "AzureBlobStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					}
+				}
+			},
+			{
+				"name": "Filter Attachment_Name",
+				"type": "Filter",
+				"dependsOn": [
+					{
+						"activity": "Get Data-Flow Files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Data-Flow Files').output.childItems",
+						"type": "Expression"
+					},
+					"condition": {
+						"value": "@equals(item().name, pipeline().parameters.Attachment_Name)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Filter Attachment_Name",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter Attachment_Name').output.value",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "ProcessedFiles",
+							"type": "Lookup",
+							"dependsOn": [
+								{
+									"activity": "Set variable1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "SqlMISource",
+									"sqlReaderQuery": {
+										"value": "\nSELECT * \nFROM ProcessedFiles \nWHERE \n  ProcessedFileName = '@{variables('ProcessedFileName')}' AND\n  PipelineName = '@{pipeline().Pipeline}'",
+										"type": "Expression"
+									},
+									"partitionOption": "None"
+								},
+								"dataset": {
+									"referenceName": "FCSC_SQL_Server_ProcessedFiles",
+									"type": "DatasetReference"
+								},
+								"firstRowOnly": false
+							}
+						},
+						{
+							"name": "If Condition1",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "ProcessedFiles",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@not(contains(activity('ProcessedFiles').output.value,variables('ProcessedFileName')))",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Wait1",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 10
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Convert xlsx to csv",
+										"type": "Copy",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "ExcelSource",
+												"storeSettings": {
+													"type": "AzureBlobStorageReadSettings",
+													"maxConcurrentConnections": 1,
+													"recursive": true,
+													"enablePartitionDiscovery": false
+												}
+											},
+											"sink": {
+												"type": "DelimitedTextSink",
+												"storeSettings": {
+													"type": "AzureBlobStorageWriteSettings",
+													"maxConcurrentConnections": 1
+												},
+												"formatSettings": {
+													"type": "DelimitedTextWriteSettings",
+													"quoteAllText": true,
+													"fileExtension": ".txt"
+												}
+											},
+											"enableStaging": false,
+											"translator": {
+												"type": "TabularTranslator",
+												"mappings": [
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 1
+														},
+														"sink": {
+															"name": "Borrower",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 2
+														},
+														"sink": {
+															"name": "Sold Loan Number",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 3
+														},
+														"sink": {
+															"name": "FLCA PCA",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 4
+														},
+														"sink": {
+															"name": "Interest Rate",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 5
+														},
+														"sink": {
+															"name": "Interest Calc Method",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 6
+														},
+														"sink": {
+															"name": "Prior Day Part. Balance",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 7
+														},
+														"sink": {
+															"name": "Ending Balance",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 8
+														},
+														"sink": {
+															"name": "Commitment",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 9
+														},
+														"sink": {
+															"name": "Pricing Next Change Date",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 10
+														},
+														"sink": {
+															"name": "Ending Accrued Interest",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 11
+														},
+														"sink": {
+															"name": "Principal Credit/Debit",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 12
+														},
+														"sink": {
+															"name": "Interest Payment Credit/Debit",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 13
+														},
+														"sink": {
+															"name": "Net Activity",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 14
+														},
+														"sink": {
+															"name": "Effective Date",
+															"physicalType": "String"
+														}
+													},
+													{
+														"source": {
+															"type": "String",
+															"ordinal": 15
+														},
+														"sink": {
+															"name": "Action For Participating Assoc.",
+															"physicalType": "String"
+														}
+													}
+												],
+												"typeConversion": true,
+												"typeConversionSettings": {
+													"allowDataTruncation": true,
+													"treatBooleanAsNumber": false
+												}
+											}
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_Data_Flow_Excel",
+												"type": "DatasetReference",
+												"parameters": {
+													"container": {
+														"value": "@pipeline().parameters.container",
+														"type": "Expression"
+													},
+													"path": {
+														"value": "@pipeline().parameters.path",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@pipeline().parameters.Attachment_Name",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "FCSC_SnowFlake_Blob_Csv_no_compression",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": "Input/FCCG",
+													"name": {
+														"value": "@variables('ProcessedFileName')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									},
+									{
+										"name": "Insert Processed File Log",
+										"type": "SqlServerStoredProcedure",
+										"dependsOn": [
+											{
+												"activity": "Wait2",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"storedProcedureName": "[dbo].[InsertProcessedFile]",
+											"storedProcedureParameters": {
+												"DateProcessed": {
+													"value": {
+														"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+														"type": "Expression"
+													},
+													"type": "Datetime"
+												},
+												"OriginalFileName": {
+													"value": {
+														"value": "@item().name",
+														"type": "Expression"
+													},
+													"type": "String"
+												},
+												"PipelineName": {
+													"value": {
+														"value": "@pipeline().Pipeline",
+														"type": "Expression"
+													},
+													"type": "String"
+												},
+												"ProcessedFileName": {
+													"value": {
+														"value": "@variables('ProcessedFileName')",
+														"type": "Expression"
+													},
+													"type": "String"
+												}
+											}
+										},
+										"linkedServiceName": {
+											"referenceName": "SQL_MI_Aglending",
+											"type": "LinkedServiceReference"
+										}
+									},
+									{
+										"name": "Wait2",
+										"type": "Wait",
+										"dependsOn": [
+											{
+												"activity": "Convert xlsx to csv",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 10
+										}
+									}
+								]
+							}
+						},
+						{
+							"name": "Set variable1",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "ProcessedFileName",
+								"value": {
+									"value": "@replace(item().name,'.xlsx','.csv')",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "SNowflake FCCG",
+				"type": "Script",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"linkedServiceName": {
+					"referenceName": "Snowflake_FCSC_Sandbox_DB",
+					"type": "LinkedServiceReference"
+				},
+				"typeProperties": {
+					"scripts": [
+						{
+							"type": "Query",
+							"text": "EXECUTE TASK FCSC_SANDBOX_DB.PUBLIC.TSK_FCCG_BILLING_NOTICE_LOAD"
+						}
+					],
+					"scriptBlockExecutionTimeout": "02:00:00",
+					"treatDecimalAsString": false
+				}
+			}
+		],
+		"parameters": {
+			"Attachment_Name": {
+				"type": "string"
+			},
+			"path": {
+				"type": "string",
+				"defaultValue": "FCCG"
+			},
+			"container": {
+				"type": "string",
+				"defaultValue": "etl-dataflow"
+			}
+		},
+		"variables": {
+			"ProcessedFileName": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "FCCG"
+		},
+		"annotations": []
+	}
+}

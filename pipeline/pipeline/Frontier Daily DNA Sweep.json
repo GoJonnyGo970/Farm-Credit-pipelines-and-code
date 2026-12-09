@@ -1,0 +1,1058 @@
+{
+	"name": "Frontier Daily DNA Sweep",
+	"properties": {
+		"activities": [
+			{
+				"name": "Get yesterdays DNA Hive Partitioned files",
+				"description": "LIS files are stored in the DNA/RPTS/1572/{YYYY}/{MM}/{DD} folders",
+				"type": "GetMetadata",
+				"dependsOn": [
+					{
+						"activity": "Set NAS Hive Partitioned Path",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "CorpNAS_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@variables('nasPath')",
+								"type": "Expression"
+							},
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "SftpReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false,
+						"disableChunking": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "Set NAS Hive Partitioned Path",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Each Transfer Folder File in NAS",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "nasPath",
+					"value": {
+						"value": "@concat(\n    'DNA/RPTS/1572/',\n    formatDateTime(\n        convertFromUtc(\n            addDays(\n                utcNow(),\n                -1\n            ),\n            'Mountain Standard Time'\n        ),\n        'yyyy/MM/dd'\n    )\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Each Hive Partitioned Frontier file",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Populate yesterdays DNA Hive Partitioned Names List",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@pipeline().parameters.frontierFilesHivePartitioned",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Set current Frontier file",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "currentFrontierFile",
+								"value": {
+									"value": "@item()",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Filter NAS folder contents",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "Set current Frontier file",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@variables('hiveUnfilteredFileNames')",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@contains(item(), variables('currentFrontierFile'))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If file is present",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Filter NAS folder contents",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@greater(length(activity('Filter NAS folder contents').output.value), 0)",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Add to not found files list",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "notFoundFiles",
+											"value": {
+												"value": "@variables('currentFrontierFile')",
+												"type": "Expression"
+											}
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Set temp files list",
+										"description": "ADF won't let us reference a variable inside of its own \"set variable\" action. This pattern allows us to sidestep that.",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "hiveFilteredFileNamesTemp",
+											"value": {
+												"value": "@union(\n    activity('Filter NAS folder contents').output.value,\n    variables('hiveFilteredFileNames')\n)",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Set files list",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "Set temp files list",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "hiveFilteredFileNames",
+											"value": {
+												"value": "@variables('hiveFilteredFileNamesTemp')",
+												"type": "Expression"
+											}
+										}
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Each Hive Partitioned Frontier file in NAS",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Each Hive Partitioned Frontier file",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('hiveFilteredFileNames')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Copy to Frontier",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Set renamed LIS file",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"copyBehavior": "FlattenHierarchy",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('nasPath')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "Frontier_SFTP_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"name": {
+											"value": "@variables('renamedLisFile')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Log copied file",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy from hive partitioned to Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertFromUtc(utcNow(), 'Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "DateTime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item()",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@variables('renamedLisFile')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Set renamed LIS file",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "renamedLisFile",
+								"value": {
+									"value": "@replace(item(), '.LIS', '.TXT')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Copy from hive partitioned to Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy to Frontier",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@variables('nasPath')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.archivePath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@variables('renamedLisFile')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Append hive error files",
+							"type": "AppendVariable",
+							"dependsOn": [
+								{
+									"activity": "Copy to Frontier",
+									"dependencyConditions": [
+										"Failed"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "errorFiles",
+								"value": {
+									"value": "@item()",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "If files not found",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Each Hive Partitioned Frontier file",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greater(length(variables('notFoundFiles')), 0)",
+						"type": "Expression"
+					},
+					"ifTrueActivities": [
+						{
+							"name": "Call error notification for missing files",
+							"type": "WebActivity",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"method": "POST",
+								"headers": {
+									"content": "application/json"
+								},
+								"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+								"connectVia": {
+									"referenceName": "AutoResolveIntegrationRuntime",
+									"type": "IntegrationRuntimeReference"
+								},
+								"body": {
+									"value": "@json(concat('{\"FileName\":',string(variables('notFoundFiles')) , ',\"message\": \"The Frontier Daily DNA sweep pipeline was unable to locate the following files in yesterdays DNA/RPTS folder:\",','\"To\": \"Dataengineers@aglending.com\",','\"Subject\":\"Files missing from daily DNA Frontier sweep\"}'))",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Get Transfer Folder File Names",
+				"description": "CSV files are stored in the DNA/RPTS/1572/Transfer folder",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "CorpNAS_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": "DNA/RPTS/1572/Transfer",
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "SftpReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false,
+						"disableChunking": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "Each Transfer Folder File",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Get Transfer Folder File Names",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@pipeline().parameters.frontierFilesTransfer",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Set dated file name",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "currentDatedFileName",
+								"value": {
+									"value": "@concat(\n    item(),\n    '_',\n    formatDateTime(\n        convertFromUtc(\n            addDays(\n                utcNow(),\n                -1\n            ),\n            'Mountain Standard Time'\n        ),\n        'yyyyMMdd'\n    )\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Filter Transfer Folder Files",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "Set dated file name",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('Get Transfer Folder File Names').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@contains(item().name, variables('currentDatedFileName'))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If Transfer Folder file found",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Filter Transfer Folder Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@greater(length(activity('Filter Transfer Folder Files').output.value), 0)",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Append Missing File List",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "notFoundFiles",
+											"value": {
+												"value": "@variables('currentDatedFileName')",
+												"type": "Expression"
+											}
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Append Transfer Folder File Names",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "transferFolderFileNames",
+											"value": {
+												"value": "@activity('Filter Transfer Folder Files').output.value[0].name",
+												"type": "Expression"
+											}
+										}
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Each Transfer Folder File in NAS",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Each Transfer Folder File",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('transferFolderFileNames')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Copy from Transfer to Frontier",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"copyBehavior": "FlattenHierarchy",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "DNA/RPTS/1572/Transfer",
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "Frontier_SFTP_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Log processed transfer file",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy from Transfer to Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertFromUtc(utcNow(), 'Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "DateTime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item()",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@item()",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Copy from Transfer to Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy from Transfer to Frontier",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": true,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "DNA/RPTS/1572/Transfer",
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.archivePath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Append error files",
+							"type": "AppendVariable",
+							"dependsOn": [
+								{
+									"activity": "Copy from Transfer to Frontier",
+									"dependencyConditions": [
+										"Failed"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "errorFiles",
+								"value": {
+									"value": "@item()",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Populate yesterdays DNA Hive Partitioned Names List",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Get yesterdays DNA Hive Partitioned files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get yesterdays DNA Hive Partitioned files').output.childItems",
+						"type": "Expression"
+					},
+					"isSequential": false,
+					"activities": [
+						{
+							"name": "Append unfiltered files",
+							"type": "AppendVariable",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "hiveUnfilteredFileNames",
+								"value": {
+									"value": "@item().name",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "If error files",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Each Hive Partitioned Frontier file in NAS",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greater(length(variables('errorFiles')), 0)",
+						"type": "Expression"
+					},
+					"ifTrueActivities": [
+						{
+							"name": "Call error notification for error files",
+							"type": "WebActivity",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"method": "POST",
+								"headers": {
+									"content": "application/json"
+								},
+								"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+								"connectVia": {
+									"referenceName": "AutoResolveIntegrationRuntime",
+									"type": "IntegrationRuntimeReference"
+								},
+								"body": {
+									"value": "@json(concat('{\"FileName\":',string(variables('errorFiles')) , ',\"message\": \"The Frontier Daily DNA sweep pipeline had an error attempting to copy the following files to the Frontier SFTP server:\",','\"To\": \"Dataengineers@aglending.com\",','\"Subject\":\"Copy errors from Daily DNA Frontier sweep\"}'))",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			}
+		],
+		"parameters": {
+			"frontierFilesHivePartitioned": {
+				"type": "array",
+				"defaultValue": [
+					"GL_RECON",
+					"EF_UNLE",
+					"IPS_EXCP",
+					"LN_AMRT"
+				]
+			},
+			"frontierFilesTransfer": {
+				"type": "array",
+				"defaultValue": [
+					"BK_OUT",
+					"CB_DAILY",
+					"CK_TRIAL",
+					"CM_TRIAL",
+					"CN_TRIAL",
+					"MG_TRIAL",
+					"MM_GLINT",
+					"GL_XTRAK",
+					"GL_XTSUM",
+					"PL_TRIAL",
+					"SV_TRIAL"
+				]
+			},
+			"archivePath": {
+				"type": "string",
+				"defaultValue": "Archive/Frontier/DNA"
+			}
+		},
+		"variables": {
+			"nasPath": {
+				"type": "String"
+			},
+			"currentFrontierFile": {
+				"type": "String"
+			},
+			"hiveFilteredFileNames": {
+				"type": "Array",
+				"defaultValue": []
+			},
+			"notFoundFiles": {
+				"type": "Array",
+				"defaultValue": []
+			},
+			"transferFolderFileNames": {
+				"type": "Array",
+				"defaultValue": []
+			},
+			"currentDatedFileName": {
+				"type": "String"
+			},
+			"renamedLisFile": {
+				"type": "String"
+			},
+			"hiveUnfilteredFileNames": {
+				"type": "Array",
+				"defaultValue": []
+			},
+			"hiveFilteredFileNamesTemp": {
+				"type": "Array",
+				"defaultValue": []
+			},
+			"errorFiles": {
+				"type": "Array",
+				"defaultValue": []
+			}
+		},
+		"folder": {
+			"name": "Frontier"
+		},
+		"annotations": []
+	}
+}

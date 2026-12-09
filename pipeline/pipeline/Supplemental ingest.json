@@ -1,0 +1,1090 @@
+{
+	"name": "Supplemental ingest",
+	"properties": {
+		"activities": [
+			{
+				"name": "Run_until_all_files_detected",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set ExpectedList",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greaterOrEquals(variables('FileCount'), 5)",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Check_for_Files",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.01:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "H_Drive_CVIEWRPTS_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Outbox/",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Update file count",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Filter for Snow CRMBI reports",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "FileCount",
+								"value": {
+									"value": "@length(activity('Filter for Snow CRMBI reports').output.value)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Filter for Snow CRMBI reports",
+							"description": "",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "Check_for_Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('Check_for_Files').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@and(\n    contains(item().name, 'DNA_Snowflake'),\n    or(\n        equals(\n            substring(split(item().name, '_')[1], 0, 8),\n            formatDateTime(\n                convertTimeZone(utcNow(),'UTC','Mountain Standard Time'),\n                'yyyyMMdd'\n            )\n        ),\n        equals(\n            substring(split(item().name, '_')[1], 0, 8),\n            formatDateTime(\n                convertTimeZone(addDays(utcNow(),1),'UTC','Mountain Standard Time'),\n                'yyyyMMdd'\n            )\n        )\n    )\n)\n",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If Condition1",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Set FinalFileList array",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@less(variables('FileCount'), 5)",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "Check Wait_copy1",
+										"description": "Wait to prevent spamming SFTP server and to save on costs",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 300
+										}
+									}
+								]
+							}
+						},
+						{
+							"name": "Set FinalFileList array",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Update file count",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "FinalFileList",
+								"value": {
+									"value": "@activity('Filter for Snow CRMBI reports').output.value",
+									"type": "Expression"
+								}
+							}
+						}
+					],
+					"timeout": "0.00:30:00"
+				}
+			},
+			{
+				"name": "For Each CRMBI Snow Report",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Run_until_all_files_detected",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('FinalFileList')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "SetDynamicFilename",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "dynamicFileName",
+								"value": {
+									"value": "@concat(\n  replace(\n    substring(\n      string(item().name),\n      add(indexOf(string(item().name), 'DNA_Snowflake_'), 14),\n      sub(length(string(item().name)), add(indexOf(string(item().name), 'DNA_Snowflake_'), 14))\n    ),\n    '.csv',\n    ''\n  ),\n  '_',\n  formatDateTime(\n    addDays(convertFromUtc(utcNow(), 'Mountain Standard Time'), -1),\n    'yyyyMMdd'\n  ),\n  '.csv'\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Copy_Files_from_CVIEWRPTS_Mailbox",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "SetDynamicFilename",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"maxConcurrentConnections": 1,
+										"recursive": false,
+										"deleteFilesAfterCompletion": false,
+										"disableChunking": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureBlobStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "H_Drive_CVIEWRPTS_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Outbox/",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Input/Supplemental",
+										"name": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete Source file",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Insert Processed File Log",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "H_Drive_CVIEWRPTS_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Outbox/",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": false,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								}
+							}
+						},
+						{
+							"name": "Copy Files to Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy_Files_from_CVIEWRPTS_Mailbox",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.00:15:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureBlobStorageReadSettings",
+										"maxConcurrentConnections": 1,
+										"recursive": true,
+										"deleteFilesAfterCompletion": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"maxConcurrentConnections": 1,
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false,
+								"parallelCopies": 1
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Input/Supplemental",
+										"name": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Archive/CRMBI_Archive/Supplemental",
+										"name": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Insert Processed File Log",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy Files to Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "DateTime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item().name",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Set filecount to zero",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "FileCount",
+					"value": 0
+				}
+			},
+			{
+				"name": "Set ExpectedList",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Set filecount to zero",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "ExpectedList",
+					"value": [
+						"@createArray('Bal_Type_Extract.csv',\n 'Loan_Mod_Extract.csv',\n 'Deferred_Int_Memo_Bal.csv',\n 'OpFunds_Funds_Held_Rate.csv',\n'OpFunds_FundsHeld_YTD.csv'\n\n)"
+					]
+				}
+			},
+			{
+				"name": "ForEach FinalList to ShortNameList",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "If Condition2",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('FinalFileList')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Set short name",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "ShortName",
+								"value": {
+									"value": "@trim(substring(split(item().name,'DNA_Snowflake_')[1],0,length(split(item().name,'DNA_Snowflake_')[1])))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Append Short Name List",
+							"type": "AppendVariable",
+							"dependsOn": [
+								{
+									"activity": "Set short name",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "ShortNameList",
+								"value": {
+									"value": "@variables('ShortName')",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Failure notification",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "ForEach Expected List Compare ShortNameList",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"value": "@json(concat('{\"FileName\":',string(variables('MissingList')), ',\"message\": \"The Supplemental Ingest pipeline (CRMBI) failed due to the following files not being present in H-Drive Cview Reports:\",','\"To\": \"dataengineers@aglending.com;Lendingsystems@aglending.com;Risk@aglending.com\",','\"Subject\":\"CRMBI Supplemental Ingest Failed\"}'))",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ForEach Expected List Compare ShortNameList",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "ForEach FinalList to ShortNameList",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@first(variables('ExpectedList'))",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "If Expected Not in ShortName List",
+							"type": "IfCondition",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@not(contains(variables('ShortNameList'),item()))",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "Append missing",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MissingList",
+											"value": {
+												"value": "@item()",
+												"type": "Expression"
+											}
+										}
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "If Condition2",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Run_until_all_files_detected",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greater(variables('FileCount'),0)",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Fail1",
+							"type": "Fail",
+							"dependsOn": [
+								{
+									"activity": "Failure notification_copy1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "All files missing from CVIEW",
+								"errorCode": "204"
+							}
+						},
+						{
+							"name": "Failure notification_copy1",
+							"type": "WebActivity",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"method": "POST",
+								"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+								"connectVia": {
+									"referenceName": "AutoResolveIntegrationRuntime",
+									"type": "IntegrationRuntimeReference"
+								},
+								"body": {
+									"value": "@json(concat('{\"FileName\":','\"All Files Missing\"' , ',\"message\": \"The Supplemental Ingest pipeline (CRMBI) failed due to the following files not being present in H-Drive Cview Reports:\",','\"To\": \"dataengineers@aglending.com;Lendingsystems@aglending.com;Risk@aglending.com\",','\"Subject\":\"CRMBI Supplemental Ingest Failed\"}'))",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Alternate_Until_loop",
+				"type": "Until",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greaterOrEquals(variables('FileCount'),1)",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Get Metadata from etl-inbound-crmbi-staging",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Inbound/CRMBI/Staging",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Filter for Snow CRMBI reports1",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "Get Metadata from etl-inbound-crmbi-staging",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('Get Metadata from etl-inbound-crmbi-staging').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@and(\n    contains(item().name, 'DNA_Snowflake'),\n    or(\n        equals(\n            substring(split(item().name, '_')[1], 0, 8),\n            formatDateTime(\n                convertTimeZone(utcNow(),'UTC','Mountain Standard Time'),\n                'yyyyMMdd'\n            )\n        ),\n        equals(\n            substring(split(item().name, '_')[1], 0, 8),\n            formatDateTime(\n                convertTimeZone(addDays(utcNow(),1),'UTC','Mountain Standard Time'),\n                'yyyyMMdd'\n            )\n        )\n    )\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Update file count_copy1",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Filter for Snow CRMBI reports1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "FileCount",
+								"value": {
+									"value": "@length(activity('Filter for Snow CRMBI reports1').output.value)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Set FinalFileList array_copy1",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Update file count_copy1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "FinalFileList",
+								"value": {
+									"value": "@activity('Filter for Snow CRMBI reports1').output.value",
+									"type": "Expression"
+								}
+							}
+						}
+					],
+					"timeout": "0.12:00:00"
+				}
+			},
+			{
+				"name": "Alternate ForEach CRMBI Snow Report",
+				"type": "ForEach",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "Alternate_Until_loop",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('FinalFileList')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "SetDynamicFilename_copy1",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "dynamicFileName",
+								"value": {
+									"value": "@concat(\n  replace(\n    substring(\n      string(item().name),\n      add(indexOf(string(item().name), 'DNA_Snowflake_'), 14),\n      sub(length(string(item().name)), add(indexOf(string(item().name), 'DNA_Snowflake_'), 14))\n    ),\n    '.csv',\n    ''\n  ),\n  '_',\n  formatDateTime(\n    addDays(convertFromUtc(utcNow(), 'Mountain Standard Time'), -1),\n    'yyyyMMdd'\n  ),\n  '.csv'\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Copy_Files_from_CVIEWRPTS_Mailbox_copy1",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "SetDynamicFilename_copy1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"maxConcurrentConnections": 1,
+										"recursive": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureBlobStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Inbound/CRMBI/Staging",
+										"name": {
+											"value": "@item.name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Input/Supplemental",
+										"name": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete Source file_copy1",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Copy Files to Archive_copy1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Inbound/CRMBI/Staging",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": false,
+									"enablePartitionDiscovery": false
+								}
+							}
+						},
+						{
+							"name": "Copy Files to Archive_copy1",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy_Files_from_CVIEWRPTS_Mailbox_copy1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.00:15:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureBlobStorageReadSettings",
+										"maxConcurrentConnections": 1,
+										"recursive": true,
+										"deleteFilesAfterCompletion": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"maxConcurrentConnections": 1,
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false,
+								"parallelCopies": 1
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Input/Supplemental",
+										"name": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Archive/CRMBI_Archive/Supplemental",
+										"name": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						}
+					]
+				}
+			},
+			{
+				"name": "Script1",
+				"type": "Script",
+				"dependsOn": [
+					{
+						"activity": "For Each CRMBI Snow Report",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"linkedServiceName": {
+					"referenceName": "Snowflake_FCSC_Sandbox_DB",
+					"type": "LinkedServiceReference"
+				},
+				"typeProperties": {
+					"scripts": [
+						{
+							"type": "Query",
+							"text": "EXECUTE TASK FCSC_SANDBOX_DB.PUBLIC.TSK_FCSC_INTERNAL_CRMBI_ROOT;"
+						}
+					],
+					"scriptBlockExecutionTimeout": "02:00:00",
+					"treatDecimalAsString": false
+				}
+			}
+		],
+		"concurrency": 1,
+		"policy": {
+			"elapsedTimeMetric": {
+				"duration": "0.00:45:00"
+			}
+		},
+		"variables": {
+			"FileCount": {
+				"type": "Integer",
+				"defaultValue": 0
+			},
+			"dynamicFileName": {
+				"type": "String"
+			},
+			"FinalFileList": {
+				"type": "Array"
+			},
+			"FileDate": {
+				"type": "String"
+			},
+			"ExpectedList": {
+				"type": "Array"
+			},
+			"MissingList": {
+				"type": "Array"
+			},
+			"ShortName": {
+				"type": "String"
+			},
+			"ShortNameList": {
+				"type": "Array"
+			}
+		},
+		"folder": {
+			"name": "CRMBI/Supplemental"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-19T06:50:00Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

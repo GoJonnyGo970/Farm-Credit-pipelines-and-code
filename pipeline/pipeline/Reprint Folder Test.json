@@ -1,0 +1,245 @@
+{
+	"name": "Reprint Folder Test",
+	"properties": {
+		"activities": [
+			{
+				"name": "Check for Reprint Files",
+				"type": "GetMetadata",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "H_Drive_Reprint_Test_Binary",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": "/Outbox",
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "SftpReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false,
+						"disableChunking": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Set FileCount",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Check for Reprint Files').output.childItems",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Copy Root Files from SFG_copy1",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": false,
+										"deleteFilesAfterCompletion": false,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "H_Drive_Reprint_Test_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Outbox/",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/DNA/RPTS/Test/1572/Reprint/",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						}
+					]
+				}
+			},
+			{
+				"name": "Set FileCount",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Check for Reprint Files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "FileCount",
+					"value": {
+						"value": "@length(activity('Check for Reprint Files').output.childItems)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Notification of Success",
+				"type": "WebActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/Notify_H_Drive_reprint_Folder_Success/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=WFDOIPH7NfErTpW2FKMc-eK-vvAjq45mqGb6JnF0gHc",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"value": "@json(concat(\n    '{\"File Count\": \"', variables('FileCount'),'\"}'))",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Insert in H_Drive_Daily_FileCount",
+				"type": "SqlServerStoredProcedure",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"storedProcedureName": "[dbo].[Insert_H_Drive_FileCount]",
+					"storedProcedureParameters": {
+						"ProcessDateTime": {
+							"value": {
+								"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+								"type": "Expression"
+							},
+							"type": "Datetime"
+						},
+						"PipelineName": {
+							"value": {
+								"value": "@pipeline().Pipeline",
+								"type": "Expression"
+							},
+							"type": "String"
+						},
+						"FileCount": {
+							"value": {
+								"value": "@variables('FileCount')",
+								"type": "Expression"
+							},
+							"type": "Int32"
+						}
+					}
+				},
+				"linkedServiceName": {
+					"referenceName": "SQL_MI_Aglending",
+					"type": "LinkedServiceReference"
+				}
+			}
+		],
+		"concurrency": 1,
+		"policy": {
+			"elapsedTimeMetric": {
+				"duration": "0.00:45:00"
+			}
+		},
+		"variables": {
+			"FileCount": {
+				"type": "Integer"
+			}
+		},
+		"folder": {
+			"name": "H Drive  Test"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-03T18:01:49Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

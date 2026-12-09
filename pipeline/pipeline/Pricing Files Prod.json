@@ -1,0 +1,174 @@
+{
+	"name": "Pricing Files Prod",
+	"properties": {
+		"activities": [
+			{
+				"name": "Set shouldRun",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "ProcessedFilesToday",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "shouldRun",
+					"value": {
+						"value": "@and(\n    not(\n        contains(\n            pipeline().globalParameters.Holidays,\n            formatDateTime(\n                convertTimeZone(\n                    utcNow(),\n                    'UTC',\n                    'Mountain Standard Time'\n                ),\n                'yyyy-MM-dd'\n            )\n        )\n    ),\n    equals(\n        activity('ProcessedFilesToday').output.count,\n        0\n    )\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "If Condition3",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Set shouldRun",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@variables('shouldRun')",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Web1_copy2",
+							"type": "WebActivity",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"method": "POST",
+								"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+								"connectVia": {
+									"referenceName": "AutoResolveIntegrationRuntime",
+									"type": "IntegrationRuntimeReference"
+								},
+								"body": {
+									"value": "@json(concat('{\"FileName\":','\"Holiday\"' , ',\"message\": \"The Pricing Files pipeline did not run due to the it being a Holiday:\",','\"To\": \"Dataengineers@aglending.com;Risk@aglending.com\",','\"Subject\":\"Pricing Files did not run due to Holiday\"}'))",
+									"type": "Expression"
+								}
+							}
+						}
+					],
+					"ifTrueActivities": [
+						{
+							"name": "Execute Pricing Files Worker",
+							"type": "ExecutePipeline",
+							"dependsOn": [],
+							"policy": {
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"pipeline": {
+									"referenceName": "Pricing Files Worker",
+									"type": "PipelineReference"
+								},
+								"waitOnCompletion": true,
+								"parameters": {
+									"shouldRun": {
+										"value": "@variables('shouldRun')",
+										"type": "Expression"
+									}
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "ProcessedFilesToday",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SqlMISource",
+						"sqlReaderQuery": {
+							"value": "DECLARE @TodayLocal_YYYYMMDD VARCHAR(8) =\n  CONVERT(VARCHAR(8), SYSDATETIMEOFFSET() AT TIME ZONE 'Mountain Standard Time', 112);\n\nDECLARE @searchPattern VARCHAR(10) = \n  '%' + @TodayLocal_YYYYMMDD + '%';\n\nSELECT * \nFROM ProcessedFiles \nWHERE \n  ProcessedFileName LIKE @searchPattern AND\n  PipelineName = '@{pipeline().Pipeline}'",
+							"type": "Expression"
+						},
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "FCSC_SQL_Server_ProcessedFiles",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			}
+		],
+		"policy": {
+			"elapsedTimeMetric": {
+				"duration": "0.02:00:00"
+			}
+		},
+		"variables": {
+			"setDynamicName": {
+				"type": "String"
+			},
+			"fileCount": {
+				"type": "String",
+				"defaultValue": "0"
+			},
+			"pollIntervalMinutes": {
+				"type": "String"
+			},
+			"encryptedList": {
+				"type": "Array"
+			},
+			"fiserv_rate_extract": {
+				"type": "String"
+			},
+			"nCino_rate_extract": {
+				"type": "String"
+			},
+			"extract_list": {
+				"type": "Array"
+			},
+			"shouldRun": {
+				"type": "Boolean",
+				"defaultValue": true
+			},
+			"expectedlist": {
+				"type": "Array"
+			},
+			"MissingList": {
+				"type": "Array"
+			}
+		},
+		"folder": {
+			"name": "Pricing_Files"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-09T18:12:20Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

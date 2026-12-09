@@ -1,0 +1,50 @@
+{
+	"name": "RemoveElementsfromXML",
+	"properties": {
+		"activities": [
+			{
+				"name": "call remove element from xml",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "RemoveXmlElement",
+					"body": {
+						"value": "@concat(\n'{',\n'\"filePath\":\"','etl/',pipeline().parameters.path,'\",',\n'\"fileName\":\"',pipeline().parameters.filename,'\",',\n'\"elementName\":\"',pipeline().parameters.elementname,'\"','}')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "Func_ZipFileStream",
+					"type": "LinkedServiceReference"
+				}
+			}
+		],
+		"parameters": {
+			"path": {
+				"type": "string",
+				"defaultValue": "Outbound/OSG/OSGtoZIP/OSGtoZIPAnn"
+			},
+			"filename": {
+				"type": "string",
+				"defaultValue": "1572.0728.44438.LN_YEXTR.XML"
+			},
+			"elementname": {
+				"type": "string",
+				"defaultValue": "FundsOnReserveDetails"
+			}
+		},
+		"folder": {
+			"name": "OSG"
+		},
+		"annotations": []
+	}
+}

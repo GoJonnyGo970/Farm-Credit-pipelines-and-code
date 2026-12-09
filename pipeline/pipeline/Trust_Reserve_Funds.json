@@ -1,0 +1,337 @@
+{
+	"name": "Trust_Reserve_Funds",
+	"properties": {
+		"activities": [
+			{
+				"name": "Set variable for SFG_DataCenter",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "SFG file name",
+					"value": {
+						"value": "@concat('1572.USER.',\n    formatDateTime(convertFromUtc(utcNow(),'Mountain Standard Time'),'MMdd'),\n    '.1.CSV@dnaappwx.intjc.xfrp'\n)\n\n\n\n\n",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Set variable for Archive",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Copy_For_SFG_Datacenter",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "Archive file name",
+					"value": {
+						"value": "@concat('Trust_Reserve.',\n    formatDateTime(convertFromUtc(utcNow(),'Mountain Standard Time'),'MMdd'),\n    '.csv'\n)\n",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Copy_Archive",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "Set variable for Archive",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SnowflakeV2Source",
+						"query": "WITH CM_ENTITY AS (\r\n    SELECT\r\n        ACCOUNT_NUMBER,\r\n        CASE\r\n            WHEN LLC_BI__Product_Type__c = 'PCA' THEN 'TFUN'\r\n           WHEN LLC_BI__Product_Type__c = 'PCA Consumer' THEN 'TFUN'\r\n            WHEN LLC_BI__Product_Type__c= 'FLCA' THEN 'RFUN'\r\n            WHEN LLC_BI__Product_Type__c= 'FLCA Consumer' THEN 'RFUN'\r\n           ELSE 'null'\r\n        END AS NewColumnName,\r\n       \r\n    FROM\r\n        FCSC_SANDBOX_DB.SILVER.FULL_ACCOUNT_FULL_LOAN\r\n),\r\nsub_1 as (\r\nSELECT\r\n    'A' AS status1,\r\n    NULL AS new_null_column,\r\n    FAFL.ACCOUNT_NUMBER,\r\n    CE.NewColumnName,\r\n    TO_CHAR(COALESCE(CBT.RESERVE_FUND_BAL,CBT.TRUST_FUND_BAL),'999999990.00') AS T_R_Balance,\r\n    'U' AS status2,\r\n    ROW_NUMBER() OVER (PARTITION BY FAFL.ACCOUNT_NUMBER ORDER BY cbt.loan_account_number,FAFL.DATE_PRODUCTION desc) AS ROW_NUM\r\nFROM\r\n    FCSC_SANDBOX_DB.SILVER.FULL_ACCOUNT_FULL_LOAN AS FAFL\r\n    JOIN SILVER.FCSC_INTERNAL_CRMBI_BALANCE_TYPES AS CBT ON     FAFL.DATE_PRODUCTION = CBT.DATE_PRODUCTION  AND\r\n        FAFL.ACCOUNT_NUMBER::VARCHAR = CBT.LOAN_ACCOUNT_NUMBER\r\n    JOIN CM_ENTITY AS CE ON FAFL.ACCOUNT_NUMBER = CE.ACCOUNT_NUMBER\r\nWHERE\r\n    FAFL.ACCOUNT_STATUS_CODE IN ('ACT', 'NPFM')\r\n    AND cbt.date_production::date = current_date-1\r\n    AND COALESCE(CBT.RESERVE_FUND_BAL, CBT.TRUST_FUND_BAL)>0\r\n)\r\n\r\n\r\nselect\r\n  status1,\r\n  new_null_column,\r\n  ACCOUNT_NUMBER,\r\n  NewColumnName,\r\nT_R_Balance,\r\nstatus2,\r\nfrom sub_1\r\nwhere row_num=1 \r\n\r\n\r\n\r\n\r\n",
+						"exportSettings": {
+							"type": "SnowflakeExportCopyCommand",
+							"storageIntegration": "SNOW_BLOB"
+						}
+					},
+					"sink": {
+						"type": "DelimitedTextSink",
+						"storeSettings": {
+							"type": "AzureFileStorageWriteSettings",
+							"maxConcurrentConnections": 2,
+							"copyBehavior": "MergeFiles"
+						},
+						"formatSettings": {
+							"type": "DelimitedTextWriteSettings",
+							"quoteAllText": true,
+							"fileExtension": ".txt"
+						}
+					},
+					"enableStaging": true,
+					"stagingSettings": {
+						"linkedServiceName": {
+							"referenceName": "Snow_Blob",
+							"type": "LinkedServiceReference"
+						},
+						"path": "snow-etl/Output/Trust&ReserveFunds"
+					},
+					"translator": {
+						"type": "TabularTranslator",
+						"mappings": [
+							{
+								"source": {
+									"name": "STATUS1",
+									"type": "String"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 1
+								}
+							},
+							{
+								"source": {
+									"name": "NEW_NULL_COLUMN",
+									"type": "String"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 2
+								}
+							},
+							{
+								"source": {
+									"name": "ACCOUNT_NUMBER",
+									"type": "Decimal"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 3
+								}
+							},
+							{
+								"source": {
+									"name": "NEWCOLUMNNAME",
+									"type": "String"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 4
+								}
+							},
+							{
+								"source": {
+									"name": "T_R_BALANCE",
+									"type": "String"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 5
+								}
+							},
+							{
+								"source": {
+									"name": "STATUS2",
+									"type": "String"
+								},
+								"sink": {
+									"type": "String",
+									"ordinal": 6
+								}
+							}
+						]
+					}
+				},
+				"inputs": [
+					{
+						"referenceName": "F_S_FCSC_INTERNAL_PSUSERfield",
+						"type": "DatasetReference"
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "FCSC_FS_ETL_Root_CSV",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@variables('Archive Path')",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@variables('Archive file name')",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "Copy_For_SFG_Datacenter",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "Set variable for SFG_DataCenter",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SnowflakeV2Source",
+						"query": "WITH CM_ENTITY AS (\n    SELECT\n        ACCOUNT_NUMBER,\n        CASE\n            WHEN LLC_BI__Product_Type__c = 'PCA' THEN 'TFUN'\n            WHEN LLC_BI__Product_Type__c = 'PCA Consumer' THEN 'TFUN'\n            WHEN LLC_BI__Product_Type__c= 'FLCA' THEN 'RFUN'\n            WHEN LLC_BI__Product_Type__c= 'FLCA Consumer' THEN 'RFUN'\n            ELSE 'null'\n        END AS NewColumnName,\n       \n    FROM\n        FCSC_SANDBOX_DB.SILVER.FULL_ACCOUNT_FULL_LOAN\n),\nsub_1 as (\nSELECT\n    'A' AS status1,\n    NULL AS new_null_column,\n    FAFL.ACCOUNT_NUMBER,\n    CE.NewColumnName,\n    TO_CHAR(COALESCE(CBT.RESERVE_FUND_BAL,CBT.TRUST_FUND_BAL),'999999990.00') AS T_R_Balance,\n    'U' AS status2,\n    ROW_NUMBER() OVER (PARTITION BY FAFL.ACCOUNT_NUMBER ORDER BY cbt.loan_account_number,FAFL.DATE_PRODUCTION desc) AS ROW_NUM\nFROM\n    FCSC_SANDBOX_DB.SILVER.FULL_ACCOUNT_FULL_LOAN AS FAFL\n    JOIN SILVER.FCSC_INTERNAL_CRMBI_BALANCE_TYPES AS CBT ON     FAFL.DATE_PRODUCTION = CBT.DATE_PRODUCTION  AND\n        FAFL.ACCOUNT_NUMBER::VARCHAR = CBT.LOAN_ACCOUNT_NUMBER\n    JOIN CM_ENTITY AS CE ON FAFL.ACCOUNT_NUMBER = CE.ACCOUNT_NUMBER\nWHERE\n    FAFL.ACCOUNT_STATUS_CODE IN ('ACT', 'NPFM')\n    AND cbt.date_production::date = current_date-1\n    AND COALESCE(CBT.RESERVE_FUND_BAL, CBT.TRUST_FUND_BAL)>=0\n)\n\n\nselect\n  status1,\n  new_null_column,\n  ACCOUNT_NUMBER,\n  NewColumnName,\nT_R_Balance,\nstatus2,\nfrom sub_1\nwhere row_num=1 \n\n\n\n\n",
+						"exportSettings": {
+							"type": "SnowflakeExportCopyCommand",
+							"storageIntegration": "SNOW_BLOB"
+						}
+					},
+					"sink": {
+						"type": "DelimitedTextSink",
+						"storeSettings": {
+							"type": "SftpWriteSettings",
+							"maxConcurrentConnections": 2,
+							"copyBehavior": "MergeFiles",
+							"operationTimeout": "01:00:00",
+							"useTempFileRename": false
+						},
+						"formatSettings": {
+							"type": "DelimitedTextWriteSettings",
+							"quoteAllText": true,
+							"fileExtension": ".txt"
+						}
+					},
+					"enableStaging": true,
+					"stagingSettings": {
+						"linkedServiceName": {
+							"referenceName": "Snow_Blob",
+							"type": "LinkedServiceReference"
+						},
+						"path": "snow-etl/Output"
+					}
+				},
+				"inputs": [
+					{
+						"referenceName": "F_S_FCSC_INTERNAL_PSUSERfield",
+						"type": "DatasetReference"
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "DS_SFG_Datacenter_CSV",
+						"type": "DatasetReference",
+						"parameters": {
+							"Path": "Inbox",
+							"Name": {
+								"value": "@variables('SFG file name')",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "Insert Processed File Log",
+				"type": "SqlServerStoredProcedure",
+				"dependsOn": [
+					{
+						"activity": "Copy_Archive",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"storedProcedureName": "[dbo].[InsertProcessedFile]",
+					"storedProcedureParameters": {
+						"DateProcessed": {
+							"value": {
+								"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+								"type": "Expression"
+							},
+							"type": "Datetime"
+						},
+						"OriginalFileName": {
+							"value": {
+								"value": "@variables('SFG file name')",
+								"type": "Expression"
+							},
+							"type": "String"
+						},
+						"PipelineName": {
+							"value": {
+								"value": "@pipeline().Pipeline",
+								"type": "Expression"
+							},
+							"type": "String"
+						},
+						"ProcessedFileName": {
+							"value": {
+								"value": "@variables('Archive file name')",
+								"type": "Expression"
+							},
+							"type": "String"
+						}
+					}
+				},
+				"linkedServiceName": {
+					"referenceName": "SQL_MI_Aglending",
+					"type": "LinkedServiceReference"
+				}
+			}
+		],
+		"concurrency": 5,
+		"variables": {
+			"Archive file name": {
+				"type": "String"
+			},
+			"SFG file name": {
+				"type": "String"
+			},
+			"staging_file_name": {
+				"type": "String"
+			},
+			"Archive Path": {
+				"type": "String",
+				"defaultValue": "Archive/Trust_Reserve_Fund"
+			}
+		},
+		"folder": {
+			"name": "PS_Userfield"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-02-23T23:06:45Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

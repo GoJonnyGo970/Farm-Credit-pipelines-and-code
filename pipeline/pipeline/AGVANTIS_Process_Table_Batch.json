@@ -1,0 +1,467 @@
+{
+	"name": "AGVANTIS_Process_Table_Batch",
+	"properties": {
+		"description": "Processes one batch of AGVANTIS SQL tables. Called by parent Until loop. Checks if CSV exists, creates Snowflake-compatible DDL, writes DDL to Azure Files, copies data to Blob, and copies DDL to Blob.",
+		"activities": [
+			{
+				"name": "ForEach_Table",
+				"type": "ForEach",
+				"dependsOn": [],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@pipeline().parameters.tableBatch",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "CSV_Exists",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "FCSC_Blob_SnowBlob_snow_etl",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@concat(pipeline().parameters.blobRootPath,'/Data')",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@concat(toUpper(string(item().TABLE_NAME)),'.csv')",
+											"type": "Expression"
+										}
+									}
+								},
+								"fieldList": [
+									"exists"
+								],
+								"storeSettings": {
+									"type": "AzureBlobStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "DelimitedTextReadSettings"
+								}
+							}
+						},
+						{
+							"name": "If_Skip_Table",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "CSV_Exists",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@activity('CSV_Exists').output.exists",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "CREATE_SQL",
+										"type": "Lookup",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "SqlMISource",
+												"sqlReaderQuery": {
+													"value": "@concat(\n'SELECT ',\n'CAST(''CREATE TABLE IF NOT EXISTS \"', pipeline().parameters.targetDatabase, '\".\"', pipeline().parameters.targetSchema, '\".\"', toUpper(string(item().TABLE_NAME)), '\" ('' AS varchar(max)) + ',\n'STRING_AGG(CAST(',\n    '''\"'' + REPLACE(c.name, ''\"'', ''\"\"'') + ''\" '' + ',\n    'CASE ',\n        'WHEN ty.name = ''bigint'' THEN ''NUMBER(19,0)'' ',\n        'WHEN ty.name = ''int'' THEN ''NUMBER(10,0)'' ',\n        'WHEN ty.name = ''smallint'' THEN ''NUMBER(5,0)'' ',\n        'WHEN ty.name = ''tinyint'' THEN ''NUMBER(3,0)'' ',\n        'WHEN ty.name = ''bit'' THEN ''BOOLEAN'' ',\n        'WHEN ty.name IN (''decimal'', ''numeric'') THEN ''NUMBER('' + CAST(c.precision AS varchar(10)) + '','' + CAST(c.scale AS varchar(10)) + '')'' ',\n        'WHEN ty.name = ''money'' THEN ''NUMBER(19,4)'' ',\n        'WHEN ty.name = ''smallmoney'' THEN ''NUMBER(10,4)'' ',\n        'WHEN ty.name IN (''float'', ''real'') THEN ''FLOAT'' ',\n        'WHEN ty.name IN (''char'', ''varchar'', ''nchar'', ''nvarchar'', ''text'', ''ntext'', ''xml'', ''uniqueidentifier'') THEN ''VARCHAR(16777216)'' ',\n        'WHEN ty.name IN (''binary'', ''varbinary'', ''image'', ''rowversion'', ''timestamp'') THEN ''BINARY'' ',\n        'WHEN ty.name = ''date'' THEN ''DATE'' ',\n        'WHEN ty.name = ''time'' THEN ''TIME'' ',\n        'WHEN ty.name IN (''datetime'', ''datetime2'', ''smalldatetime'') THEN ''TIMESTAMP_NTZ(9)'' ',\n        'WHEN ty.name = ''datetimeoffset'' THEN ''TIMESTAMP_TZ(9)'' ',\n        'ELSE ''VARCHAR(16777216)'' ',\n    'END ',\n'AS varchar(max)), CAST('', '' AS varchar(max))) WITHIN GROUP (ORDER BY c.column_id) + ',\n'CAST('');'' AS varchar(max)) AS CREATE_SQL ',\n'FROM sys.columns c ',\n'JOIN sys.types ty ',\n'    ON c.user_type_id = ty.user_type_id ',\n'WHERE c.object_id = ', string(item().object_id)\n)",
+													"type": "Expression"
+												},
+												"partitionOption": "None"
+											},
+											"dataset": {
+												"referenceName": "FCSC_NGS_NEW_Database",
+												"type": "DatasetReference",
+												"parameters": {
+													"schemaName": {
+														"value": "@string(item().TABLE_SCHEMA)",
+														"type": "Expression"
+													},
+													"tableName": {
+														"value": "@string(item().TABLE_NAME)",
+														"type": "Expression"
+													},
+													"ObjectId": {
+														"value": "@string(item().object_id)",
+														"type": "Expression"
+													}
+												}
+											},
+											"firstRowOnly": true
+										}
+									},
+									{
+										"name": "Create_Snowflake_Table",
+										"type": "Script",
+										"state": "Inactive",
+										"onInactiveMarkAs": "Succeeded",
+										"dependsOn": [
+											{
+												"activity": "CREATE_SQL",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"linkedServiceName": {
+											"referenceName": "Snowflake_FCSC_DEV_INTEGRATION",
+											"type": "LinkedServiceReference"
+										},
+										"typeProperties": {
+											"scripts": [
+												{
+													"type": "Query",
+													"text": {
+														"value": "@activity('CREATE_SQL').output.firstRow.CREATE_SQL",
+														"type": "Expression"
+													}
+												}
+											],
+											"scriptBlockExecutionTimeout": "02:00:00",
+											"treatDecimalAsString": false
+										}
+									},
+									{
+										"name": "Truncate_Snowflake_Table",
+										"type": "Script",
+										"state": "Inactive",
+										"onInactiveMarkAs": "Succeeded",
+										"dependsOn": [
+											{
+												"activity": "Create_Snowflake_Table",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"linkedServiceName": {
+											"referenceName": "Snowflake_FCSC_DEV_INTEGRATION",
+											"type": "LinkedServiceReference"
+										},
+										"typeProperties": {
+											"scripts": [
+												{
+													"type": "NonQuery",
+													"text": {
+														"value": "@concat('TRUNCATE TABLE \"', pipeline().parameters.targetDatabase, '\".\"', pipeline().parameters.targetSchema, '\".\"', toUpper(string(item().TABLE_NAME)), '\"')",
+														"type": "Expression"
+													}
+												}
+											],
+											"scriptBlockExecutionTimeout": "02:00:00",
+											"treatDecimalAsString": false
+										}
+									},
+									{
+										"name": "Set variable1",
+										"type": "SetVariable",
+										"dependsOn": [
+											{
+												"activity": "CREATE_SQL",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "SNOWFLAKE_SQL",
+											"value": {
+												"value": "@activity('CREATE_SQL').output.firstRow.CREATE_SQL",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Web1",
+										"type": "WebActivity",
+										"dependsOn": [
+											{
+												"activity": "Set variable1",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"method": "POST",
+											"url": {
+												"value": "@pipeline().parameters.writeSqlFunctionUrl",
+												"type": "Expression"
+											},
+											"connectVia": {
+												"referenceName": "Primary-SHIR",
+												"type": "IntegrationRuntimeReference"
+											},
+											"body": {
+												"value": "@json(concat('{','\"filePath\":\"etl/Archive/Agvantis_CreateSql\",','\"fileName\":\"', toUpper(string(item().TABLE_NAME)), '.sql\",','\"contentEncoded\":\"', base64(variables('SNOWFLAKE_SQL')), '\"','}'))",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Copy data to blob",
+										"type": "Copy",
+										"dependsOn": [
+											{
+												"activity": "Truncate_Snowflake_Table",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "SqlMISource",
+												"sqlReaderQuery": {
+													"value": "@concat('SELECT * FROM [', string(item().TABLE_SCHEMA), '].[', string(item().TABLE_NAME), ']')",
+													"type": "Expression"
+												},
+												"partitionOption": "None"
+											},
+											"sink": {
+												"type": "DelimitedTextSink",
+												"storeSettings": {
+													"type": "AzureBlobStorageWriteSettings",
+													"maxConcurrentConnections": 3,
+													"copyBehavior": "FlattenHierarchy"
+												},
+												"formatSettings": {
+													"type": "DelimitedTextWriteSettings",
+													"quoteAllText": true,
+													"fileExtension": ".txt"
+												}
+											},
+											"enableStaging": false,
+											"translator": {
+												"type": "TabularTranslator",
+												"typeConversion": true,
+												"typeConversionSettings": {
+													"allowDataTruncation": true,
+													"treatBooleanAsNumber": false
+												}
+											}
+										},
+										"inputs": [
+											{
+												"referenceName": "FCSC_NGS_NEW_Database",
+												"type": "DatasetReference",
+												"parameters": {
+													"schemaName": {
+														"value": "@string(item().TABLE_SCHEMA)",
+														"type": "Expression"
+													},
+													"tableName": {
+														"value": "@string(item().TABLE_NAME)",
+														"type": "Expression"
+													},
+													"ObjectId": {
+														"value": "@string(item().object_id)",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "FCSC_Blob_snowetl_csv_with_header",
+												"type": "DatasetReference",
+												"parameters": {
+													"Container": {
+														"value": "@pipeline().parameters.blobContainer",
+														"type": "Expression"
+													},
+													"path": {
+														"value": "@concat(pipeline().parameters.blobRootPath,'/Data')",
+														"type": "Expression"
+													},
+													"name": {
+														"value": "@concat(toUpper(string(item().TABLE_NAME)),'.csv')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									},
+									{
+										"name": "Copy DDL",
+										"type": "Copy",
+										"dependsOn": [
+											{
+												"activity": "Web1",
+												"dependencyConditions": [
+													"Succeeded"
+												]
+											}
+										],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "BinarySource",
+												"storeSettings": {
+													"type": "AzureFileStorageReadSettings",
+													"recursive": true
+												},
+												"formatSettings": {
+													"type": "BinaryReadSettings"
+												}
+											},
+											"sink": {
+												"type": "BinarySink",
+												"storeSettings": {
+													"type": "AzureBlobStorageWriteSettings"
+												}
+											},
+											"enableStaging": false
+										},
+										"inputs": [
+											{
+												"referenceName": "ETL_SA_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": "Archive/Agvantis_CreateSql",
+													"name": {
+														"value": "@concat(toUpper(string(item().TABLE_NAME)),'.sql')",
+														"type": "Expression"
+													}
+												}
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+												"type": "DatasetReference",
+												"parameters": {
+													"path": "Input/Agvantis_Historical/DDL",
+													"name": {
+														"value": "@concat(toUpper(string(item().TABLE_NAME)),'.sql')",
+														"type": "Expression"
+													}
+												}
+											}
+										]
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Skip_Table",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 1
+										}
+									}
+								]
+							}
+						}
+					]
+				}
+			}
+		],
+		"parameters": {
+			"tableBatch": {
+				"type": "Array"
+			},
+			"targetDatabase": {
+				"type": "String"
+			},
+			"targetSchema": {
+				"type": "String"
+			},
+			"blobContainer": {
+				"type": "String"
+			},
+			"blobRootPath": {
+				"type": "String"
+			},
+			"writeSqlFunctionUrl": {
+				"type": "String"
+			}
+		},
+		"variables": {
+			"SNOWFLAKE_SQL": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "Ingestion/Snowflake"
+		},
+		"annotations": [
+			"sqlserver",
+			"sqlmi",
+			"snowflake",
+			"dynamic-table-create",
+			"child-pipeline",
+			"batch-processing"
+		]
+	}
+}

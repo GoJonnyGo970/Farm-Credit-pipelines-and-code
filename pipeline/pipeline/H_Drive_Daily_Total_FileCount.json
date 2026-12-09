@@ -1,0 +1,134 @@
+{
+	"name": "H_Drive_Daily_Total_FileCount",
+	"properties": {
+		"activities": [
+			{
+				"name": "H_Drive_Daily_Totals",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SqlMISource",
+						"sqlReaderQuery": "SELECT\n    CAST(ProcessDateTime AS DATE) AS ProcessDate,\n\tPipelineName,\n    SUM(FileCount) AS TotalFiles\nFROM [dbo].[H_Drive_Daily_FileCount]\nWHERE CAST(ProcessDateTime AS DATE) = \n CAST(\n        (GETUTCDATE() AT TIME ZONE 'UTC'\n                      AT TIME ZONE 'Mountain Standard Time') \n        AS DATE\n    )\n\nGROUP BY CAST(ProcessDateTime AS DATE), PipelineName;",
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "FCSC_H_DRIVE_Totals",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "H_Drive_Daily_Totals",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('H_Drive_Daily_Totals').output.value",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Append variable1",
+							"type": "AppendVariable",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "Email_Table",
+								"value": {
+									"value": "<tr>, \n  <td>@{formatDateTime(item().ProcessDate,'yyyy-MM-dd')}</td>,\n  <td>@{item().PipelineName}</td>,\n  <td>@{item().TotalFiles}</td>,\n</tr>\n",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Set variable1",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "Email_Body",
+					"value": {
+						"value": "@concat(\n  '<table border=\"1\" cellpadding=\"5\" cellspacing=\"0\">',\n  '<tr><th>Date</th><th>Pipeline</th><th>Total Files</th></tr>',\n  join(variables('Email_Table'), ''),\n  '</table>'\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Web1",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "Set variable1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/Notify_H_Drive_reprint_Folder_Success/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=WFDOIPH7NfErTpW2FKMc-eK-vvAjq45mqGb6JnF0gHc",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"subject": "H Drive Daily File Transfer Summary",
+						"body": "@variables('Email_Body')"
+					}
+				}
+			}
+		],
+		"variables": {
+			"Email_Table": {
+				"type": "Array"
+			},
+			"Email_Body": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "H Drive"
+		},
+		"annotations": []
+	}
+}

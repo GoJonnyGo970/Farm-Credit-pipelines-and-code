@@ -1,0 +1,1502 @@
+{
+	"name": "Pricing Files Worker",
+	"properties": {
+		"activities": [
+			{
+				"name": "Set_Poll_Interval_min",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "pollIntervalMinutes",
+					"value": "5"
+				}
+			},
+			{
+				"name": "Reset fileCount",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Set_Poll_Interval_min",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "fileCount",
+					"value": "0"
+				}
+			},
+			{
+				"name": "Reset encryptedList",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset fileCount",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "encryptedList",
+					"value": [
+						""
+					]
+				}
+			},
+			{
+				"name": "Set expected list",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset encryptedList",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "expectedlist",
+					"value": {
+						"value": "@createArray('FixedTermInvestmentRateSheet_SouthernColorado.zip.gpg',\n 'IndexResets_SouthernColorado.zip.gpg',\n 'SouthernColorado_Fixed.zip.gpg',\n 'SouthernColorado_Prime.zip.gpg',\n'SouthernColorado_RetailSOFR.zip.gpg',\n 'SouthernColorado_WholesaleSOFR.zip.gpg'\n)\n\n ",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Wait until exactly 6 files or 10 AM MST",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set expected list",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greaterOrEquals(int(variables('fileCount')), 6)\n",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Poll Get Pricing Files",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.02:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "CoBank_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/outgoing",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Set fileCount current poll",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Set encryptedList current poll",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "fileCount",
+								"value": {
+									"value": "@string(length(variables('encryptedList')))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Set encryptedList current poll",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Filter on correct files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "encryptedList",
+								"value": {
+									"value": "@activity('Filter on correct files').output.Value",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Need Wait",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Set fileCount current poll",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@and(equals(int(variables('fileCount')), 6), less(formatDateTime(convertTimeZone(utcNow(), 'UTC', 'Mountain Standard Time'), 'HHmm'), '1000'))",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Wait 5 minutes",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": {
+												"value": "@mul(int(variables('pollIntervalMinutes')),60)",
+												"type": "Expression"
+											}
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Wait3",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 1
+										}
+									}
+								]
+							}
+						},
+						{
+							"name": "Filter on correct files",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "Poll Get Pricing Files1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								},
+								{
+									"activity": "Poll Get Pricing Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('Poll Get Pricing Files').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@and(\n  endswith(item().name, '.gpg'),\n  or(\n    startswith(item().name, 'FixedTermInvestmentRateSheet_'),\n    or(\n      startswith(item().name, 'IndexResets_'),\n      or(\n        startswith(item().name, 'SouthernColorado_Fixed'),\n        or(\n          startswith(item().name, 'SouthernColorado_Prime'),\n          or(\n            startswith(item().name, 'SouthernColorado_RetailSOFR'),\n            startswith(item().name, 'SouthernColorado_WholesaleSOFR')\n          )\n        )\n      )\n    )\n  )\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Poll Get Pricing Files1",
+							"type": "GetMetadata",
+							"state": "Inactive",
+							"onInactiveMarkAs": "Succeeded",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbound/CoBank/Staging",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						}
+					],
+					"timeout": "02:00:00"
+				}
+			},
+			{
+				"name": "For Each Encrypted File",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Wait until exactly 6 files or 10 AM MST",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter on correct files').output.value",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Copy Encrypted Pricing Files",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": false,
+										"deleteFilesAfterCompletion": false,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CoBank_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/outgoing",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Inbound/CoBank/Pricing_Files/Stagging",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Azure Function1",
+							"type": "AzureFunctionActivity",
+							"dependsOn": [
+								{
+									"activity": "Copy Encrypted Pricing Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"functionName": "PricingFileDecrypt",
+								"body": {
+									"value": "{\n  \"filePath\": \"@{concat('etl/Inbound/CoBank/Pricing_Files/Stagging/', item().name)}\",\n  \"folderPath\": \"etl/Inbound/CoBank/Pricing_Files/Stagging\"\n}\n",
+									"type": "Expression"
+								},
+								"method": "POST"
+							},
+							"linkedServiceName": {
+								"referenceName": "Func_ZipFileStream",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Delete Encrypted Stagging files",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Azure Function1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Inbound/CoBank/Pricing_Files/Stagging",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Get Unencrypted Pricing Files",
+				"type": "GetMetadata",
+				"dependsOn": [
+					{
+						"activity": "For Each Encrypted File",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataset": {
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": "/Inbound/CoBank/Pricing_Files/Stagging",
+							"name": "*"
+						}
+					},
+					"fieldList": [
+						"childItems"
+					],
+					"storeSettings": {
+						"type": "AzureFileStorageReadSettings",
+						"recursive": true,
+						"enablePartitionDiscovery": false
+					},
+					"formatSettings": {
+						"type": "BinaryReadSettings"
+					}
+				}
+			},
+			{
+				"name": "For each unencrypted pricing file",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Filter unencrypted",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Filter unencrypted').output.value",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "SetDynamicName",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "setDynamicName",
+								"value": {
+									"value": "@concat(\n  replace(\n    replace(\n      string(first(array(split(item().name, '.')))),\n      '_',\n      ''\n    ),\n    'SouthernColorado',\n    ''\n  ),\n  '_',\n  formatDateTime(utcNow(),'dd-MM-yyyy'),\n   '.csv'\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Move unecrypted pricing file to snow",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "SetDynamicName",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureBlobStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Inbound/CoBank/Pricing_Files/Stagging",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Input/Pricing_Files",
+										"name": {
+											"value": "@variables('setDynamicName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Archive Unencrypted File",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Move unecrypted pricing file to snow",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"maxConcurrentConnections": 1,
+										"recursive": false,
+										"deleteFilesAfterCompletion": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"maxConcurrentConnections": 1,
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false,
+								"parallelCopies": 1
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Inbound/CoBank/Pricing_Files/Stagging",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Archive/CoBank_Archive/Pricing_Files/",
+										"name": {
+											"value": "@variables('setDynamicName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Delete Stagging file",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Insert Processed File Log",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Inbound/CoBank/Pricing_Files/Stagging",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						},
+						{
+							"name": "Insert Processed File Log",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Archive Unencrypted File",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "Datetime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item().name",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline()?.TriggeredByPipelineName",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@variables('setDynamicName')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "For Each SFTP Encrypted File",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "For each unencrypted pricing file",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('encryptedList')",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Delete SFTP Encrypted file",
+							"type": "Delete",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "CoBank_SFTP_Prod_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/outgoing",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": false,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Snowflake- TSK_FCSC_INTERNAL_PRICING_FILES_ROO",
+				"type": "Script",
+				"dependsOn": [
+					{
+						"activity": "For each unencrypted pricing file",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"linkedServiceName": {
+					"referenceName": "Snowflake_FCSC_Sandbox_DB",
+					"type": "LinkedServiceReference"
+				},
+				"typeProperties": {
+					"scripts": [
+						{
+							"type": "Query",
+							"text": "\n\nEXECUTE TASK FCSC_SANDBOX_DB.PUBLIC.TSK_FCSC_INTERNAL_PRICING_FILES_ROOT\n"
+						}
+					],
+					"scriptBlockExecutionTimeout": "02:00:00"
+				}
+			},
+			{
+				"name": "Snowflake task call failed",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Snowflake- TSK_FCSC_INTERNAL_PRICING_FILES_ROO",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "Snowflake task call failed",
+					"errorCode": "SNOW_ERROR"
+				}
+			},
+			{
+				"name": "Set nCino rate extract",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Snowflake- TSK_FCSC_INTERNAL_PRICING_FILES_ROO",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "nCino_rate_extract",
+					"value": {
+						"value": "@concat( 'ncino_rate_extract_', formatDateTime(convertFromUtc(utcNow(), 'Mountain Standard Time'), 'yyyy-MM-dd'), '.csv')",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Set fiserve_rate_extract",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Snowflake- TSK_FCSC_INTERNAL_PRICING_FILES_ROO",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "fiserv_rate_extract",
+					"value": {
+						"value": "@concat( 'fiserv_rate_extract_', formatDateTime(convertFromUtc(utcNow(), 'Mountain Standard Time'), 'yyyy-MM-dd'), '.csv')",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Until_Wait_For_ncino_Rate_Files",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set nCino rate extract",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@activity('Get_Metadata_ncino').output.exists",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Get_Metadata_ncino",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"retry": 0,
+								"retryIntervalInSeconds": 300,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('nCino_rate_extract')",
+											"type": "Expression"
+										}
+									}
+								},
+								"fieldList": [
+									"exists"
+								],
+								"storeSettings": {
+									"type": "AzureBlobStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "If Files arrived",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Get_Metadata_ncino",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@activity('Get_Metadata_ncino').output.exists",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Wait2",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 300
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Wait1",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 5
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.00:15:00"
+				}
+			},
+			{
+				"name": "Filter unencrypted",
+				"type": "Filter",
+				"dependsOn": [
+					{
+						"activity": "Get Unencrypted Pricing Files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Unencrypted Pricing Files').output.childItems",
+						"type": "Expression"
+					},
+					"condition": {
+						"value": "@or(\n    startswith(item().name, 'FixedTermInvestmentRateSheet_'),\n    or(\n      startswith(item().name, 'IndexResets_'),\n      or(\n        startswith(item().name, 'SouthernColorado_Fixed'),\n        or(\n          startswith(item().name, 'SouthernColorado_Prime'),\n          or(\n            startswith(item().name, 'SouthernColorado_RetailSOFR'),\n            startswith(item().name, 'SouthernColorado_WholesaleSOFR')\n          )\n        )\n      )\n    )\n  )",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "If Condition2",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Wait until exactly 6 files or 10 AM MST",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@and(not(equals(variables('fileCount'),0)),pipeline().parameters.shouldRun)",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Web1_copy1",
+							"type": "WebActivity",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"method": "POST",
+								"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+								"connectVia": {
+									"referenceName": "AutoResolveIntegrationRuntime",
+									"type": "IntegrationRuntimeReference"
+								},
+								"body": {
+									"value": "@json(concat('{\"FileName\":','\"All Files Missing\"' , ',\"message\": \"The Pricing Files pipeline failed due to the following files not being present in CoBank OutBox:\",','\"To\": \"Dataengineers@aglending.com;Risk@aglending.com\",','\"Subject\":\"Pricing Files pipeline Failed\"}'))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "FailNo files present",
+							"type": "Fail",
+							"dependsOn": [
+								{
+									"activity": "Web1_copy1",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "Failed due to no files present",
+								"errorCode": "204"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "ForEach1 create MissingList",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "If Condition2",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('expectedlist')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "If not in expected list",
+							"type": "IfCondition",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@not(contains(variables('encryptedList'),item()))",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "Append MissingList",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "MissingList",
+											"value": {
+												"value": "@item()",
+												"type": "Expression"
+											}
+										}
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Web1",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "ForEach1 create MissingList",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/Generic_Failure_Notification/triggers/When_an_HTTP_request_is_received/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RrD2vuexBoGAagQcxpaDKIBHRirjEG_Fpk8zBDcWU8U",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"value": "@json(concat('{\"FileName\":',string(variables('MissingList')) , ',\"message\": \"The Pricing Files pipeline failed due to the following files not being present in CoBank OutBox:\",','\"To\": \"Dataengineers@aglending.com;Risk@aglending.com\",','\"Subject\":\"Pricing Files pipeline Failed\"}'))",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "ncino rate extract to NCino failed",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Trigger_ncino_rate_files_pipeline",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "ncino rate extract to NCino failed",
+					"errorCode": "NCINO_RATE_ERROR"
+				}
+			},
+			{
+				"name": "fiserve rate extract to DNA failed",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Trigger_fiserve_rate_files_pipeline_copy",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "fiserve rate extract to DNA failed",
+					"errorCode": "FISERV_RATE_ERROR"
+				}
+			},
+			{
+				"name": "Trigger_ncino_rate_files_pipeline",
+				"type": "ExecutePipeline",
+				"dependsOn": [
+					{
+						"activity": "Until_Wait_For_ncino_Rate_Files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"pipeline": {
+						"referenceName": "nCino_Rate_Files_Prod",
+						"type": "PipelineReference"
+					},
+					"waitOnCompletion": true
+				}
+			},
+			{
+				"name": "Trigger_fiserve_rate_files_pipeline_copy",
+				"type": "ExecutePipeline",
+				"dependsOn": [
+					{
+						"activity": "Until_Wait_For_fiserve_Rate_Files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"pipeline": {
+						"referenceName": "Fiserv_Rate_Files_Prod",
+						"type": "PipelineReference"
+					},
+					"waitOnCompletion": true
+				}
+			},
+			{
+				"name": "Fail fiserv rate extract",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Until_Wait_For_fiserve_Rate_Files",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "Fail fiserv rate extract",
+					"errorCode": "SNOW_ERROR"
+				}
+			},
+			{
+				"name": "Until_Wait_For_fiserve_Rate_Files",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set fiserve_rate_extract",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@activity('Get_Metadata_fiserv').output.exists",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Get_Metadata_fiserv",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"retry": 0,
+								"retryIntervalInSeconds": 300,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('fiserv_rate_extract')",
+											"type": "Expression"
+										}
+									}
+								},
+								"fieldList": [
+									"exists"
+								],
+								"storeSettings": {
+									"type": "AzureBlobStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "If fiserv rate file exists",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Get_Metadata_fiserv",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@activity('Get_Metadata_fiserv').output.exists",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Wait2_5 minutes",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 300
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Wait1_copy1",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 1
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.00:15:00"
+				}
+			},
+			{
+				"name": "Fail ncino rate extract",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Until_Wait_For_ncino_Rate_Files",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "Fail ncino rate extract",
+					"errorCode": "SNOW_ERROR"
+				}
+			},
+			{
+				"name": "Notify CMOS of Fiserv Rate  upload",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "Trigger_fiserve_rate_files_pipeline_copy",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/Notify_Capital_Markets_Operations/triggers/ADF_Trigger/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FADF_Trigger%2Frun&sv=1.0&sig=Z6bFmgwTFm7UBvv-mWbvsEM_McrO80_0tnC44pCuDRY",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"value": "@json(concat('{\"fileName\": \"',variables('fiserv_rate_extract') , '\",' ,'\"status\": \"success\",', '\"message\": \"The fiserv_rate_extract has been uploaded to DNA. Expect delivery of PS_RATE_SCHED_WRITE report to H drive 2026>MM>dd folder in less than a minute\", \"subject\": \"DNA Rate Extract has been sent\"}'))",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Notify CMOS of nCino rate upload",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "Trigger_ncino_rate_files_pipeline",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/Notify_Capital_Markets_Operations/triggers/ADF_Trigger/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FADF_Trigger%2Frun&sv=1.0&sig=Z6bFmgwTFm7UBvv-mWbvsEM_McrO80_0tnC44pCuDRY",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"value": "@json(concat('{\"fileName\": \"',variables('nCino_rate_extract') , '\",' ,'\"status\": \"success\",','\"message\": \"The nCino_rate_extract has been uploaded to nCino. Expect delivery of email with rates report within the half hour\", \"subject\": \"nCino Rate Extract has been sent\"}'))",
+						"type": "Expression"
+					}
+				}
+			}
+		],
+		"parameters": {
+			"shouldRun": {
+				"type": "bool"
+			}
+		},
+		"variables": {
+			"setDynamicName": {
+				"type": "String"
+			},
+			"fileCount": {
+				"type": "String",
+				"defaultValue": "0"
+			},
+			"pollIntervalMinutes": {
+				"type": "String"
+			},
+			"encryptedList": {
+				"type": "Array"
+			},
+			"fiserv_rate_extract": {
+				"type": "String"
+			},
+			"nCino_rate_extract": {
+				"type": "String"
+			},
+			"extract_list": {
+				"type": "Array"
+			},
+			"expectedlist": {
+				"type": "Array"
+			},
+			"MissingList": {
+				"type": "Array"
+			}
+		},
+		"folder": {
+			"name": "Pricing_Files"
+		},
+		"annotations": []
+	}
+}

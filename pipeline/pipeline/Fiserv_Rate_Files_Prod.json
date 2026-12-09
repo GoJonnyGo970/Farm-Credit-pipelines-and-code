@@ -1,0 +1,885 @@
+{
+	"name": "Fiserv_Rate_Files_Prod",
+	"properties": {
+		"activities": [
+			{
+				"name": "Reset_IterSteps_Fiserv",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "iterSteps",
+					"value": []
+				}
+			},
+			{
+				"name": "Reset_MatchFound_Fiserv",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset_IterSteps_Fiserv",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "matchFound",
+					"value": false
+				}
+			},
+			{
+				"name": "Set_FilePrefix_Fiserv",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset_MatchFound_Fiserv",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "filePrefix",
+					"value": "fiserv"
+				}
+			},
+			{
+				"name": "FindLatestAvailableFile_Fiserv",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set_FilePrefix_Fiserv",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@or(variables('matchFound'), greaterOrEquals(length(variables('iterSteps')), 4))",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Set_Offset_From_Length_Fiserv",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "offsetDays",
+								"value": {
+									"value": "@string(length(variables('iterSteps')))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Build_Candidate_Filename_Fiserv",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Set_Offset_From_Length_Fiserv",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "candidateFileName",
+								"value": {
+									"value": "@concat(variables('filePrefix'), '_rate_extract_', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'yyyy-MM-dd'), '.csv')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "List_Files_Fiserv",
+							"type": "GetMetadata",
+							"dependsOn": [
+								{
+									"activity": "Build_Candidate_Filename_Fiserv",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "AzureBlobStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Filter_Candidate_Fiserv",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "List_Files_Fiserv",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('List_Files_Fiserv').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@equals(item().name, variables('candidateFileName'))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "FoundCheck_Fiserv",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Filter_Candidate_Fiserv",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@greater(length(activity('Filter_Candidate_Fiserv').output.value), 0)",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Append_IterStep_Fiserv",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "iterSteps",
+											"value": "x"
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Set_Result_Filename_Fiserv",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "result_file",
+											"value": {
+												"value": "@variables('candidateFileName')",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Mark_Found_Fiserv",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "matchFound",
+											"value": true
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.12:00:00"
+				}
+			},
+			{
+				"name": "HasFileCheck_Fiserv",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "FindLatestAvailableFile_Fiserv",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@equals(variables('matchFound'), true)",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Fail_No_File_Within_Lookback_Fiserv",
+							"type": "Fail",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "No file matching fiserv_rate_extract_yyyy-MM-dd.csv found in Output/Rate_Files from today going back a maximum of 1 day.",
+								"errorCode": "FileNotFound"
+							}
+						}
+					],
+					"ifTrueActivities": [
+						{
+							"name": "Copy_to_SFTP_Fiserv",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Filter_latest_effective_date_in_extract",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "DelimitedTextSource",
+									"additionalColumns": [
+										{
+											"name": "ENDING_BALANCE_CONST",
+											"value": "999999999.99"
+										}
+									],
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "DelimitedTextReadSettings"
+									}
+								},
+								"sink": {
+									"type": "DelimitedTextSink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"copyBehavior": "PreserveHierarchy",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									},
+									"formatSettings": {
+										"type": "DelimitedTextWriteSettings",
+										"quoteAllText": true,
+										"fileExtension": ".txt"
+									}
+								},
+								"enableStaging": false,
+								"translator": {
+									"type": "TabularTranslator",
+									"mappings": [
+										{
+											"source": {
+												"name": "SCHEDULE_NAME",
+												"type": "String",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Schedule Name",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "SCHEDULE_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Schedule Number",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "TIER_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Tier Number",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "BEGINNING_BALANCE",
+												"type": "Double",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Beginning Balance",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "ENDING_BALANCE_CONST",
+												"type": "String",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Ending Balance"
+											}
+										},
+										{
+											"source": {
+												"name": "RATE",
+												"type": "Decimal",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Rate",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "EFFECTIVE_DATE",
+												"type": "Date",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "Effective Date",
+												"physicalType": "String"
+											}
+										}
+									],
+									"typeConversion": true,
+									"typeConversionSettings": {
+										"allowDataTruncation": true,
+										"treatBooleanAsNumber": false
+									}
+								}
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_FS_ETL_Root_CSV_with_header",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbound/CoBank/Fiserv_rate",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "DS_SFG_Datacenter_CSV",
+									"type": "DatasetReference",
+									"parameters": {
+										"Path": "Inbox",
+										"Name": {
+											"value": "@concat('1572.WRITEN.', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'), '.CSV@dnaappwx.intjc.xfrp')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Copy_to_Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy_to_SFTP_Fiserv",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "DelimitedTextSource",
+									"additionalColumns": [
+										{
+											"name": "Ending_Balance_Const",
+											"value": "999999999.99"
+										}
+									],
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "DelimitedTextReadSettings"
+									}
+								},
+								"sink": {
+									"type": "DelimitedTextSink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "PreserveHierarchy"
+									},
+									"formatSettings": {
+										"type": "DelimitedTextWriteSettings",
+										"quoteAllText": true,
+										"fileExtension": ".txt"
+									}
+								},
+								"enableStaging": false,
+								"translator": {
+									"type": "TabularTranslator",
+									"mappings": [
+										{
+											"source": {
+												"name": "SCHEDULE_NAME",
+												"type": "String",
+												"physicalType": "String"
+											},
+											"sink": {
+												"physicalType": "String",
+												"ordinal": 1
+											}
+										},
+										{
+											"source": {
+												"name": "SCHEDULE_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"physicalType": "String",
+												"ordinal": 2
+											}
+										},
+										{
+											"source": {
+												"name": "TIER_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"physicalType": "String",
+												"ordinal": 3
+											}
+										},
+										{
+											"source": {
+												"name": "BEGINNING_BALANCE",
+												"type": "Double",
+												"physicalType": "String"
+											},
+											"sink": {
+												"physicalType": "String",
+												"ordinal": 4
+											}
+										},
+										{
+											"source": {
+												"name": "Ending_Balance_Const",
+												"type": "String"
+											},
+											"sink": {
+												"ordinal": 5
+											}
+										},
+										{
+											"source": {
+												"name": "RATE",
+												"type": "Decimal",
+												"physicalType": "String"
+											},
+											"sink": {
+												"physicalType": "String",
+												"ordinal": 6
+											}
+										},
+										{
+											"source": {
+												"name": "EFFECTIVE_DATE",
+												"type": "Date",
+												"physicalType": "String"
+											},
+											"sink": {
+												"physicalType": "String",
+												"ordinal": 7
+											}
+										}
+									],
+									"typeConversion": true,
+									"typeConversionSettings": {
+										"allowDataTruncation": true,
+										"treatBooleanAsNumber": false
+									}
+								}
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_FS_ETL_Root_CSV_with_header",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbound/CoBank/Fiserv_rate",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_FS_ETL_Root_CSV",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Archive\\Retail_Update_Archive\\DNA",
+										"name": {
+											"value": "@concat('1572.WRITEN.', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'), '.CSV@dnaappwx.intjc.xfrp')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Insert Processed File Log_copy1",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy_to_Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "Datetime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@concat('1572.WRITEN.', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'), '.CSV@dnaappwx.intjc.xfrp')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Filter_latest_effective_date_in_extract",
+							"type": "AzureFunctionActivity",
+							"dependsOn": [
+								{
+									"activity": "Copy_to_etl",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"functionName": "fiserv_rate_extract_most_recent",
+								"body": {
+									"value": "@concat('{\"result_file\":\"',variables('result_file'),'\"}')",
+									"type": "Expression"
+								},
+								"method": "POST"
+							},
+							"linkedServiceName": {
+								"referenceName": "func_slowbro_etl",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Copy_to_etl",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "DelimitedTextSource",
+									"additionalColumns": [
+										{
+											"name": "Ending_Balance_Const",
+											"value": "999999999.99"
+										}
+									],
+									"storeSettings": {
+										"type": "AzureBlobStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "DelimitedTextReadSettings"
+									}
+								},
+								"sink": {
+									"type": "DelimitedTextSink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "PreserveHierarchy"
+									},
+									"formatSettings": {
+										"type": "DelimitedTextWriteSettings",
+										"quoteAllText": true,
+										"fileExtension": ".txt"
+									}
+								},
+								"enableStaging": false,
+								"translator": {
+									"type": "TabularTranslator",
+									"mappings": [
+										{
+											"source": {
+												"name": "SCHEDULE_NAME",
+												"type": "String",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "SCHEDULE_NAME",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "SCHEDULE_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "SCHEDULE_NUMBER",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "TIER_NUMBER",
+												"type": "Int64",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "TIER_NUMBER",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "BEGINNING_BALANCE",
+												"type": "Double",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "BEGINNING_BALANCE",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "Ending_Balance_Const",
+												"type": "String"
+											},
+											"sink": {
+												"name": "ENDING_BALANCE"
+											}
+										},
+										{
+											"source": {
+												"name": "RATE",
+												"type": "Decimal",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "RATE",
+												"physicalType": "String"
+											}
+										},
+										{
+											"source": {
+												"name": "EFFECTIVE_DATE",
+												"type": "Date",
+												"physicalType": "String"
+											},
+											"sink": {
+												"name": "EFFECTIVE_DATE",
+												"physicalType": "String"
+											}
+										}
+									],
+									"typeConversion": true,
+									"typeConversionSettings": {
+										"allowDataTruncation": true,
+										"treatBooleanAsNumber": false
+									}
+								}
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_SnowFlake_Blob_Csv",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_FS_ETL_Root_CSV_with_header",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Outbound\\CoBank\\Fiserv_rate",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						}
+					]
+				}
+			}
+		],
+		"concurrency": 1,
+		"variables": {
+			"iterSteps": {
+				"type": "Array"
+			},
+			"matchFound": {
+				"type": "Boolean"
+			},
+			"candidateFileName": {
+				"type": "String"
+			},
+			"result_file": {
+				"type": "String"
+			},
+			"offsetDays": {
+				"type": "String"
+			},
+			"filePrefix": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "Pricing_Files"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-05T23:43:43Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

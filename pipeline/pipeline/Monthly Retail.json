@@ -1,0 +1,253 @@
+{
+	"name": "Monthly Retail",
+	"properties": {
+		"activities": [
+			{
+				"name": "Previously processed files",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SqlMISource",
+						"sqlReaderQuery": {
+							"value": "DECLARE @LastMonthLocal_YYYYMM VARCHAR(6) =\n  SUBSTRING(CONVERT(VARCHAR(8), DATEADD(month, -1, SYSDATETIMEOFFSET() AT TIME ZONE 'Mountain Standard Time'), 112), 1, 6);;\n\nDECLARE @searchPattern VARCHAR(10) = \n  '%' + @LastMonthLocal_YYYYMM + '%';\n\nSELECT * \nFROM ProcessedFiles \nWHERE \n  ProcessedFileName LIKE @searchPattern AND\n  PipelineName = '@{pipeline().Pipeline}'",
+							"type": "Expression"
+						},
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "FCSC_SQL_Server_ProcessedFiles",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			},
+			{
+				"name": "Set shouldRun",
+				"type": "SetVariable",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "Previously processed files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "shouldRun",
+					"value": {
+						"value": "@equals(\n    activity('Previously processed files').output.count,\n    0\n)",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "If attachment found and shouldRun",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "Get attachment from email",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@and(\n    variables('shouldRun'),\n    not(empty(activity('Get attachment from email').output.fileName))\n)",
+						"type": "Expression"
+					},
+					"ifTrueActivities": [
+						{
+							"name": "Run transform and load",
+							"type": "ExecutePipeline",
+							"dependsOn": [],
+							"policy": {
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"pipeline": {
+									"referenceName": "XML Transform and Load",
+									"type": "PipelineReference"
+								},
+								"waitOnCompletion": true,
+								"parameters": {
+									"stagingPath": {
+										"value": "@pipeline().parameters.stagingPath",
+										"type": "Expression"
+									},
+									"archivePath": {
+										"value": "@pipeline().parameters.archivePath",
+										"type": "Expression"
+									},
+									"reportType": {
+										"value": "@pipeline().parameters.reportType",
+										"type": "Expression"
+									},
+									"attachmentName": {
+										"value": "@activity('Get attachment from email').output.fileName",
+										"type": "Expression"
+									},
+									"deleteStagingXml": true
+								}
+							}
+						},
+						{
+							"name": "Notify Risk",
+							"type": "WebActivity",
+							"dependsOn": [
+								{
+									"activity": "Run transform and load",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"method": "POST",
+								"url": "https://etl-workflow.azurewebsites.net:443/api/notify_risk/triggers/ADF_Trigger/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FADF_Trigger%2Frun&sv=1.0&sig=O1xigynnH_XOqXKZJUeYLS8L7m3nx-_WINDewxKsSog",
+								"connectVia": {
+									"referenceName": "AutoResolveIntegrationRuntime",
+									"type": "IntegrationRuntimeReference"
+								},
+								"body": {
+									"value": "@json(concat('{\"fileName\": \"', activity('Get attachment from email').output.fileName, '\", \"message\": \"File delivered successfully and pipeline artifacts were cleaned up\", \"subject\": \"Monthly retail file success\"}'))",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Get attachment from email",
+				"type": "WebHook",
+				"dependsOn": [
+					{
+						"activity": "Set shouldRun",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"url": "https://etl-workflow.azurewebsites.net:443/api/extract_report_from_email/triggers/ADF_Trigger/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FADF_Trigger%2Frun&sv=1.0&sig=9bc-UdqRdOjNN5CaqXj-LZK4ttRRc7BYQDDSZmR0Qco",
+					"method": "POST",
+					"headers": {
+						"accept": "application/json",
+						"content-type": "application/json"
+					},
+					"body": {
+						"value": "@json(concat('{\"path\": \"etl/', pipeline().parameters.stagingPath, '\", \"reportType\": \"', pipeline().parameters.reportType, '\"}'))",
+						"type": "Expression"
+					},
+					"timeout": "00:10:00",
+					"reportStatusOnCallBack": true
+				}
+			},
+			{
+				"name": "Notify Risk failure",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "If attachment found and shouldRun",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"url": "https://etl-workflow.azurewebsites.net:443/api/notify_risk/triggers/ADF_Trigger/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FADF_Trigger%2Frun&sv=1.0&sig=O1xigynnH_XOqXKZJUeYLS8L7m3nx-_WINDewxKsSog",
+					"connectVia": {
+						"referenceName": "AutoResolveIntegrationRuntime",
+						"type": "IntegrationRuntimeReference"
+					},
+					"body": {
+						"value": "@json(concat('{\"fileName\": \"', activity('Get attachment from email').output.fileName, '\", \"subject\": \"Monthly retail file error\", \"message\": \"Something went wrong during daily retail pipeine execution or cleanup. Notify dataengineers@aglending.com.\"}'))",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Fail1",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "Notify Risk failure",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": "Monthly retail flow failed",
+					"errorCode": "MONTHLY_RETAIL_ERROR"
+				}
+			}
+		],
+		"parameters": {
+			"stagingPath": {
+				"type": "string",
+				"defaultValue": "Outbound/Reports/MonthlyRetail"
+			},
+			"archivePath": {
+				"type": "string",
+				"defaultValue": "Archive/CoBank_Archive/Monthly_Retail_Files"
+			},
+			"reportType": {
+				"type": "string",
+				"defaultValue": "monthlyRetail"
+			}
+		},
+		"variables": {
+			"shouldRun": {
+				"type": "Boolean",
+				"defaultValue": true
+			}
+		},
+		"folder": {
+			"name": "CoBank"
+		},
+		"annotations": []
+	}
+}

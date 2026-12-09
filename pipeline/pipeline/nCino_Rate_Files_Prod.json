@@ -1,0 +1,494 @@
+{
+	"name": "nCino_Rate_Files_Prod",
+	"properties": {
+		"activities": [
+			{
+				"name": "Reset_IterSteps_Encino",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "iterSteps",
+					"value": []
+				}
+			},
+			{
+				"name": "Reset_MatchFound_Encino",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset_IterSteps_Encino",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "matchFound",
+					"value": false
+				}
+			},
+			{
+				"name": "Set_FilePrefix_Encino",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Reset_MatchFound_Encino",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "filePrefix",
+					"value": "ncino"
+				}
+			},
+			{
+				"name": "FindLatestAvailableFile_Encino",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set_FilePrefix_Encino",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@or(variables('matchFound'), greaterOrEquals(length(variables('iterSteps')), 2))",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Set_Offset_From_Length_Encino",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "offsetDays",
+								"value": {
+									"value": "@string(length(variables('iterSteps')))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Build_Candidate_Filename_Encino",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Set_Offset_From_Length_Encino",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "candidateFileName",
+								"value": {
+									"value": "@concat(variables('filePrefix'), '_rate_extract_', formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'yyyy-MM-dd'), '.csv')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "List_Files_Encino",
+							"type": "GetMetadata",
+							"dependsOn": [
+								{
+									"activity": "Build_Candidate_Filename_Encino",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "AzureBlobStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Filter_Candidate_Encino",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "List_Files_Encino",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('List_Files_Encino').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@equals(item().name, variables('candidateFileName'))",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "FoundCheck_Encino",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Filter_Candidate_Encino",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@greater(length(activity('Filter_Candidate_Encino').output.value), 0)",
+									"type": "Expression"
+								},
+								"ifFalseActivities": [
+									{
+										"name": "Append_IterStep_Encino",
+										"type": "AppendVariable",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "iterSteps",
+											"value": "x"
+										}
+									}
+								],
+								"ifTrueActivities": [
+									{
+										"name": "Set_Result_Filename_Encino",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "result_file",
+											"value": {
+												"value": "@variables('candidateFileName')",
+												"type": "Expression"
+											}
+										}
+									},
+									{
+										"name": "Mark_Found_Encino",
+										"type": "SetVariable",
+										"dependsOn": [],
+										"policy": {
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"variableName": "matchFound",
+											"value": true
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.12:00:00"
+				}
+			},
+			{
+				"name": "HasFileCheck_Encino",
+				"type": "IfCondition",
+				"dependsOn": [
+					{
+						"activity": "FindLatestAvailableFile_Encino",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@equals(variables('matchFound'), true)",
+						"type": "Expression"
+					},
+					"ifFalseActivities": [
+						{
+							"name": "Fail_No_File_Within_Lookback_Encino",
+							"type": "Fail",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"message": "No file matching ncino_rate_extract_yyyy-MM-dd.csv found in Output/Rate_Files from today going back a maximum of 7 days.",
+								"errorCode": "FileNotFound"
+							}
+						}
+					],
+					"ifTrueActivities": [
+						{
+							"name": "Copy_to_SFTP_Encino",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureBlobStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "PowerAutomate_SA_Binary_generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "nCino/upload",
+										"name": {
+											"value": "@concat(variables('filePrefix'),'_rate_extract','.csv')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Copy to Archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy_to_SFTP_Encino",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureBlobStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings",
+										"copyBehavior": "FlattenHierarchy"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Output/Rate_Files",
+										"name": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "Archive/Retail_Update_Archive/nCino",
+										"name": {
+											"value": "@concat(variables('filePrefix'),'_rate_extract_',formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'),'.csv')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Insert Processed File Log_copy1",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy to Archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "Datetime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@variables('result_file')",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@concat(variables('filePrefix'),'_rate_extract_',formatDateTime(convertFromUtc(addDays(utcNow(), mul(-1, int(variables('offsetDays')))), 'Mountain Standard Time'), 'MMdd'),'.csv')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			}
+		],
+		"variables": {
+			"iterSteps": {
+				"type": "Array"
+			},
+			"matchFound": {
+				"type": "Boolean"
+			},
+			"candidateFileName": {
+				"type": "String"
+			},
+			"result_file": {
+				"type": "String"
+			},
+			"offsetDays": {
+				"type": "String"
+			},
+			"filePrefix": {
+				"type": "String"
+			}
+		},
+		"folder": {
+			"name": "Pricing_Files"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-05T23:43:43Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

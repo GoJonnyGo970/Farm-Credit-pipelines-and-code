@@ -1,0 +1,376 @@
+{
+	"name": "MM Glint Ingest",
+	"properties": {
+		"activities": [
+			{
+				"name": "Run_until_all_files_detected",
+				"type": "Until",
+				"dependsOn": [
+					{
+						"activity": "Set FileCount to zero",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"expression": {
+						"value": "@greaterOrEquals(variables('FileCount'), 1)",
+						"type": "Expression"
+					},
+					"activities": [
+						{
+							"name": "Check_for_Files",
+							"type": "GetMetadata",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.00:10:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/DNA/RPTS/1572/Transfer",
+										"name": "*"
+									}
+								},
+								"fieldList": [
+									"childItems"
+								],
+								"storeSettings": {
+									"type": "SftpReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								},
+								"formatSettings": {
+									"type": "BinaryReadSettings"
+								}
+							}
+						},
+						{
+							"name": "Update file count",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Filter for MM_GLINT",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "FileCount",
+								"value": {
+									"value": "@length(activity('Filter for MM_GLINT').output.value)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Filter for MM_GLINT",
+							"description": "",
+							"type": "Filter",
+							"dependsOn": [
+								{
+									"activity": "Check_for_Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"items": {
+									"value": "@activity('Check_for_Files').output.childItems",
+									"type": "Expression"
+								},
+								"condition": {
+									"value": "@and(\n  contains(toLower(item().name), 'mm_glint_'),\n  startswith(\n    substring(\n      toLower(item().name),\n      add(indexOf(toLower(item().name), 'mm_glint_'), length('mm_glint_')),\n      8\n    ),\n    formatDateTime(convertTimeZone(addDays(utcNow(), -1),'UTC', 'Mountain Standard Time'), 'yyyyMMdd')\n  )\n)",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Set FinalFileList array",
+							"type": "SetVariable",
+							"dependsOn": [
+								{
+									"activity": "Update file count",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "FinalFileList",
+								"value": {
+									"value": "@activity('Filter for MM_GLINT').output.value",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "If Condition1",
+							"type": "IfCondition",
+							"dependsOn": [
+								{
+									"activity": "Set FinalFileList array",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@less(variables('FileCount'), 1)",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "Check Wait_copy1",
+										"description": "Wait to prevent spamming SFTP server and to save on costs",
+										"type": "Wait",
+										"dependsOn": [],
+										"userProperties": [],
+										"typeProperties": {
+											"waitTimeInSeconds": 300
+										}
+									}
+								]
+							}
+						}
+					],
+					"timeout": "0.00:10:00"
+				}
+			},
+			{
+				"name": "For each MMGLINT File",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Run_until_all_files_detected",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@variables('FinalFileList')",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "SetDynamicFilename",
+							"type": "SetVariable",
+							"dependsOn": [],
+							"policy": {
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "dynamicFileName",
+								"value": {
+									"value": "@concat('MM_GLINT_', formatDateTime(convertTimeZone(utcNow(),'UTC','Mountain Standard Time'), 'yyyyMMdd'), '.csv')",
+									"type": "Expression"
+								}
+							}
+						},
+						{
+							"name": "Copy_MMGLINT_Files",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "SetDynamicFilename",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "SftpReadSettings",
+										"recursive": false,
+										"disableChunking": false
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									},
+									"recursive": false,
+									"wildcardFileName": {
+										"value": "@item().name",
+										"type": "Expression"
+									},
+									"enablePartitionDiscovery": false,
+									"disableChunking": false
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureBlobStorageWriteSettings",
+										"maxConcurrentConnections": 1
+									},
+									"fileExtension": ".txt",
+									"enableStaging": false
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "CorpNAS_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/DNA/RPTS/1572/Transfer",
+										"name": {
+											"value": "@item().name",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "FCSC_Snowflake_Blob_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": "/Input/Supplemental",
+										"name": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Insert Processed File Log",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy_MMGLINT_Files",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertTimeZone(utcNow(),'UTC','Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "Datetime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item().name",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@variables('dynamicFileName')",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Set FileCount to zero",
+				"type": "SetVariable",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "FileCount",
+					"value": 0
+				}
+			}
+		],
+		"concurrency": 1,
+		"policy": {
+			"elapsedTimeMetric": {
+				"duration": "0.00:45:00"
+			}
+		},
+		"variables": {
+			"FileCount": {
+				"type": "Integer"
+			},
+			"dynamicFileName": {
+				"type": "String"
+			},
+			"FinalFileList": {
+				"type": "Array"
+			}
+		},
+		"folder": {
+			"name": "CRMBI/Supplemental"
+		},
+		"annotations": [],
+		"lastPublishTime": "2026-03-03T07:39:57Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

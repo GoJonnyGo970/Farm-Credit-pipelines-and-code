@@ -1,0 +1,681 @@
+{
+	"name": "slowbro_testing",
+	"properties": {
+		"activities": [
+			{
+				"name": "Call nas_list",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "nas_list",
+					"body": {
+						"remote_folder": "/Risk/Pricing/CoBank Prepayment Files",
+						"output_csv": "/etl/Archive/CoBank_Archive/PrePayment_FileInventory.csv"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Azure NARCHIVE INDEX",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "Set archivename",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "narchive_nautilus_index",
+					"body": {
+						"value": "@concat('{ \"zip_file\" : \"',variables('ArchiveName'),'\" }')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "Func_slowbro_staging",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Set archivename",
+				"type": "SetVariable",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "ArchiveName",
+					"value": {
+						"value": "1572NAARCHIVE.20260925_044943.zip@nautlidp.intjc.xfrp.zip",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "CALL WRITE PROCESS",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "write_process_job",
+					"body": {
+						"filePath": "Outbound/OSG",
+						"content": "File=1572.0831.54723.LN_YEXTR.XML PROC=MAILPDFMS STMTS=758 PAGES=0"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Call Fundingcorp_Encrypt",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "Fundingcorp_Encrypt",
+					"body": {
+						"value": "{\"OutPath\": \"@{concat(trim(pipeline().parameters.FundcorpfolderPathParam))}\",\n  \"filePath\": \"@{concat(trim(pipeline().parameters.folderPathParam), '/', trim(variables('SourceFileName')))}\",\n  \"outFilePath\": \"@{concat(trim(pipeline().parameters.FundcorpfolderPathParam), '/', trim(variables('encryptedFileName')))}\"\n}",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Call FCA_Encrypt",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "FCA_Encrypt",
+					"body": {
+						"value": "{\n  \"OutPath\": \"@{concat(trim(pipeline().parameters.FCAfolderPathParam))}\",\n  \"filePath\": \"@{concat(trim(pipeline().parameters.folderPathParam), '/', trim(variables('SourceFileName')))}\",\n  \"outFilePath\": \"@{concat(trim(pipeline().parameters.FCAfolderPathParam), '/', trim(variables('encryptedFileName')))}\"\n}\n",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Call generic_email_notification",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "generic_email_notification",
+					"body": {
+						"value": "{\n        \"message\": \"Test email - Files:\",\n        \"filename\": [\"example.csv\"],\n        \"subject\": \"Notification Message Object Test\",\n        \"to\": \"etl@aglending.com;etlalerts@aglending.com\"\n    }",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Set result_file",
+				"type": "SetVariable",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "result_file",
+					"value": "fiserv_rate_extract_2026-09-22_test.csv"
+				}
+			},
+			{
+				"name": "Azure call fiserve_rate_extract_most_recent",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "Set result_file",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "fiserv_rate_extract_most_recent",
+					"body": {
+						"value": "@concat('{ \"result_file\" : \"',variables('result_file'),'\" }')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "lock_request_validation",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Failed",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "lock_request_validation",
+					"body": {
+						"value": "@concat('{\n  \"filename\":\"', pipeline().parameters.filename,'\",',\n  '\"path\":\"etl/',pipeline().parameters.path,'\"}\n  ')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Remove Participation Element",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "lock_request_validation",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "fix_lock_file",
+					"body": {
+						"value": "@concat('{\"path\":\"/etl/',pipeline().parameters.path,'/',\n   pipeline().parameters.filename,'\"}')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "lock_request_validation_copy1",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Failed",
+				"dependsOn": [
+					{
+						"activity": "Remove Participation Element",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "lock_request_validation",
+					"body": {
+						"value": "@concat('{\n  \"filename\":\"',pipeline().parameters.filename,'\",',\n  '\"path\":\"etl/',pipeline().parameters.path,'\"}')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Azure test remove_xml_element",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "remove_xml_element",
+					"body": {
+						"path": "/etl/Outbound/CoBank/Staging",
+						"filename": "940_ST_QRMFTPData_20260901.xml",
+						"elementname": "PARTICIPATION_TYPE"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "Func_slowbro_staging",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Get Affected accounts",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "lock_request_validation_copy1",
+						"dependencyConditions": [
+							"Failed"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "lock_request_validation_get_accounts",
+					"body": {
+						"value": "@concat('{\n  \"filename\":\"', pipeline().parameters.filename,'\",',\n  '\"path\":\"/etl/',pipeline().parameters.path,'\"}')",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "Get Affected accounts",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Affected accounts').output.affectedAccountNumbers",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Append account numbers",
+							"type": "AppendVariable",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"variableName": "accountNumbers",
+								"value": {
+									"value": "@item()",
+									"type": "Expression"
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Copy TempSource",
+				"type": "Copy",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "BinarySource",
+						"storeSettings": {
+							"type": "AzureFileStorageReadSettings",
+							"recursive": true
+						},
+						"formatSettings": {
+							"type": "BinaryReadSettings"
+						}
+					},
+					"sink": {
+						"type": "BinarySink",
+						"storeSettings": {
+							"type": "AzureFileStorageWriteSettings"
+						}
+					},
+					"enableStaging": false
+				},
+				"inputs": [
+					{
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.path",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@pipeline().parameters.filename",
+								"type": "Expression"
+							}
+						}
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "ETL_SA_Binary_Generic",
+						"type": "DatasetReference",
+						"parameters": {
+							"path": {
+								"value": "@pipeline().parameters.path",
+								"type": "Expression"
+							},
+							"name": {
+								"value": "@pipeline().parameters.filename",
+								"type": "Expression"
+							}
+						}
+					}
+				]
+			},
+			{
+				"name": "Azure Function Remove accounts",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "Copy TempSource",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "Remove_XmlAccounts ",
+					"body": {
+						"value": "@concat(\n'{',\n'\"filePath\":\"',pipeline().parameters.path,'\",',\n'\"fileName\":\"',pipeline().parameters.filename,'\",',\n'\"accountNumbers\":',string(variables('accountNumbers')),\n'}'\n)",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "send notification",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "Azure Function Remove accounts",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "stfl_validation_notification",
+					"body": {
+						"value": "@json(concat('{\n\"fileName\":\"',pipeline().parameters.filename,'\",\n\"filePath\":\"/etl/',pipeline().parameters.sourcePath,'\",\n\"To\":', '\"Dataengineers@aglending.com;etl@aglending.com\"',',\n\"requestType\":\"Testing\",\n\"validationErrors\":',activity('Get Affected accounts').output.affectedAccounts,'\n}'))",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "Func_slowbro_staging",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "Cobank encryption test",
+				"type": "AzureFunctionActivity",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "cobank_file_encrypt",
+					"body": {
+						"value": "{\n    \n    \"OutPath\": \"@{pipeline().parameters.path}\",\n    \"filePath\": \"@{concat(pipeline().parameters.path, '/', pipeline().parameters.filename)}\"\n}",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			},
+			{
+				"name": "zip_file_count_test",
+				"type": "AzureFunctionActivity",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"functionName": "zip_file_count",
+					"body": {
+						"value": "@json(concat(\n    '{ \"filePath\": \"Archive/OSG_Archive\", ',\n    '\"fileName\": \"', variables('Copyname'), '\" }'\n))\n",
+						"type": "Expression"
+					},
+					"method": "POST"
+				},
+				"linkedServiceName": {
+					"referenceName": "func_slowbro_etl",
+					"type": "LinkedServiceReference"
+				}
+			}
+		],
+		"parameters": {
+			"folderPathParam": {
+				"type": "string",
+				"defaultValue": "/Outbound/Reports/Loans2"
+			},
+			"FundcorpfolderPathParam": {
+				"type": "string",
+				"defaultValue": "/Outbound/Reports/Loans2/Fundcorp/test"
+			},
+			"FCAfolderPathParam": {
+				"type": "string",
+				"defaultValue": "/Outbound/Reports/Loans2/FCA/test"
+			},
+			"path": {
+				"type": "string",
+				"defaultValue": "Outbound/CoBank/Staging"
+			},
+			"filename": {
+				"type": "string"
+			},
+			"sourcePath": {
+				"type": "string",
+				"defaultValue": "Outbound/CoBank/TempSource"
+			}
+		},
+		"variables": {
+			"ArchiveName": {
+				"type": "String"
+			},
+			"SourceFileName": {
+				"type": "String",
+				"defaultValue": "940_2026-09-30_22_v4.3.xml"
+			},
+			"encryptedFileName": {
+				"type": "String",
+				"defaultValue": "940_2026-09-30_22_v4.3.xml.gpg"
+			},
+			"result_file": {
+				"type": "String"
+			},
+			"accountNumbers": {
+				"type": "Array"
+			},
+			"Copyname": {
+				"type": "String",
+				"defaultValue": "1572OSG.0930.LN_YEXTR.XML.zip"
+			}
+		},
+		"annotations": []
+	}
+}

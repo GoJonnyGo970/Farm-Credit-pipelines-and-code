@@ -1,0 +1,328 @@
+{
+	"name": "Frontier Daily CoBank Sweep",
+	"properties": {
+		"activities": [
+			{
+				"name": "Get CoBank Files",
+				"description": "Call to extract_frontier_cobank_email logic app to search email for relevant files and save them to staging path",
+				"type": "WebHook",
+				"dependsOn": [],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"url": "https://etl-workflow.azurewebsites.net:443/api/extract_frontier_cobank_email/triggers/ADF_Trigger/invoke?api-version=2022-05-01&sp=%2Ftriggers%2FADF_Trigger%2Frun&sv=1.0&sig=1ZW9P4ZrEsC3Hp3bTSOIjRTdM8y_zZpnQjKckGo3jUo",
+					"method": "POST",
+					"headers": {
+						"content-type": "application/json",
+						"accept": "application/json"
+					},
+					"body": {
+						"value": "@json(concat('{\"path\": \"etl/', pipeline().parameters.stagingPath, '\"}'))",
+						"type": "Expression"
+					},
+					"timeout": "00:10:00"
+				}
+			},
+			{
+				"name": "Set extracted files",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "Get CoBank Files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "extractedFiles",
+					"value": {
+						"value": "@activity('Get CoBank Files').output.extractedFiles",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "Each extracted file",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Set extracted files",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@if(\r\n    equals(\r\n        length(\r\n            variables('extractedFiles')\r\n        ),\r\n        0\r\n    ),\r\n    json('[]'),\r\n    variables('extractedFiles')\r\n)",
+						"type": "Expression"
+					},
+					"isSequential": true,
+					"activities": [
+						{
+							"name": "Copy to Frontier",
+							"type": "Copy",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.00:20:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "SftpWriteSettings",
+										"operationTimeout": "01:00:00",
+										"useTempFileRename": false
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "Frontier_SFTP_Binary",
+									"type": "DatasetReference",
+									"parameters": {
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Copy to archive",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "Copy to Frontier",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "BinarySource",
+									"storeSettings": {
+										"type": "AzureFileStorageReadSettings",
+										"recursive": true
+									},
+									"formatSettings": {
+										"type": "BinaryReadSettings"
+									}
+								},
+								"sink": {
+									"type": "BinarySink",
+									"storeSettings": {
+										"type": "AzureFileStorageWriteSettings"
+									}
+								},
+								"enableStaging": false
+							},
+							"inputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.archivePath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "Log completed file",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "Copy to archive",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.00:10:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[dbo].[InsertProcessedFile]",
+								"storedProcedureParameters": {
+									"DateProcessed": {
+										"value": {
+											"value": "@convertFromUtc(utcNow(), 'Mountain Standard Time')",
+											"type": "Expression"
+										},
+										"type": "DateTime"
+									},
+									"OriginalFileName": {
+										"value": {
+											"value": "@item()",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"PipelineName": {
+										"value": {
+											"value": "@pipeline().Pipeline",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"ProcessedFileName": {
+										"value": {
+											"value": "@item()",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "SQL_MI_Aglending",
+								"type": "LinkedServiceReference"
+							}
+						},
+						{
+							"name": "Delete staging copy",
+							"type": "Delete",
+							"dependsOn": [
+								{
+									"activity": "Log completed file",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.00:10:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"dataset": {
+									"referenceName": "ETL_SA_Binary_Generic",
+									"type": "DatasetReference",
+									"parameters": {
+										"path": {
+											"value": "@pipeline().parameters.stagingPath",
+											"type": "Expression"
+										},
+										"name": {
+											"value": "@item()",
+											"type": "Expression"
+										}
+									}
+								},
+								"enableLogging": false,
+								"storeSettings": {
+									"type": "AzureFileStorageReadSettings",
+									"recursive": true,
+									"enablePartitionDiscovery": false
+								}
+							}
+						}
+					]
+				}
+			}
+		],
+		"parameters": {
+			"stagingPath": {
+				"type": "string",
+				"defaultValue": "Inbound/CoBank/Frontier"
+			},
+			"archivePath": {
+				"type": "string",
+				"defaultValue": "Archive/Frontier/CoBank"
+			}
+		},
+		"variables": {
+			"extractedFiles": {
+				"type": "Array"
+			}
+		},
+		"folder": {
+			"name": "Frontier"
+		},
+		"annotations": []
+	}
+}
