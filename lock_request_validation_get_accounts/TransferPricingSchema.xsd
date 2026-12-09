@@ -1,0 +1,378 @@
+﻿<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dt="CoBankDailyTransactionFile" targetNamespace="CoBankDailyTransactionFile" elementFormDefault="qualified" attributeFormDefault="unqualified">
+<xs:element name="DailyTransactionFile">
+<xs:complexType>
+<xs:sequence>
+<xs:element name="Association" type="dt:AssociationType">
+<xs:unique name="UniqueAccountNumber">
+<xs:selector xpath="dt:Account"/>
+<xs:field xpath="dt:ACCOUNT_NUMBER"/>
+</xs:unique>
+</xs:element>
+</xs:sequence>
+</xs:complexType>
+</xs:element>
+<!--  ................................................. Association Type ...............................................  -->
+<xs:complexType name="AssociationType">
+<xs:sequence>
+<xs:element name="ENTITY_NUM" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:length value="3"/>
+<xs:enumeration value="028">
+<xs:annotation>
+<xs:documentation>Farm Credit East, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="575">
+<xs:annotation>
+<xs:documentation>American AgCredit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="927">
+<xs:annotation>
+<xs:documentation>Farm Credit of Enid, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="953">
+<xs:annotation>
+<xs:documentation>Farm Credit of New Mexico, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="940">
+<xs:annotation>
+<xs:documentation>Farm Credit of Southern Colorado, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="931">
+<xs:annotation>
+<xs:documentation>Farm Credit of Western Kansas, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="928">
+<xs:annotation>
+<xs:documentation>Farm Credit of Western Oklahoma, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="966">
+<xs:annotation>
+<xs:documentation>Farm Credit Services of Colusa-Glenn, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="922">
+<xs:annotation>
+<xs:documentation>Oklahoma AgCredit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="962">
+<xs:annotation>
+<xs:documentation>Fresno-Madera Farm Credit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="930">
+<xs:annotation>
+<xs:documentation>Frontier Farm Credit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="939">
+<xs:annotation>
+<xs:documentation>High Plains Farm Credit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="231">
+<xs:annotation>
+<xs:documentation>Idaho AgCredit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="948">
+<xs:annotation>
+<xs:documentation>Premier Farm Credit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="247">
+<xs:annotation>
+<xs:documentation>Western AgCredit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="014">
+<xs:annotation>
+<xs:documentation>Yankee, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="450">
+<xs:annotation>
+<xs:documentation>Yosemite Farm Credit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="956">
+<xs:annotation>
+<xs:documentation>Golden State Farm Credit, ACA</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="DATA_PROCESSING_DATE" type="xs:dateTime" minOccurs="1" maxOccurs="1"/>
+<xs:element name="COBANK_BUSINESS_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="SCHEMA_VERSION" default="2.0" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:enumeration value="2.0"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="Account" type="dt:AccountType" minOccurs="0" maxOccurs="unbounded"/>
+</xs:sequence>
+</xs:complexType>
+<xs:complexType name="AccountType">
+<xs:sequence>
+<xs:element name="ACCOUNT_NUMBER" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:minLength value="1"/>
+<xs:maxLength value="50"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="AMORTIZATION_MATURITY_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="AMORTIZATION_METHOD" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:integer">
+<xs:minInclusive value="1"/>
+<xs:maxInclusive value="4"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="BRANCH_NUMBER" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:minLength value="1"/>
+<xs:maxLength value="15"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="BRANCH_NAME" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:minLength value="1"/>
+<xs:maxLength value="50"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="CUSTOMER_NAME" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:minLength value="1"/>
+<xs:maxLength value="255"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="CUSTOMER_NUMBER" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:minLength value="1"/>
+<xs:maxLength value="45"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="DAY_COUNT_CONVENTION" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:pattern value="[A0][05A]"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="EXPECTED_RATE" type="dt:PercentageType" minOccurs="0" maxOccurs="1"/>
+<xs:element name="FIRST_INTEREST_PAYMENT_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="FIRST_PRINCIPAL_PAYMENT_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="INTEREST_RATE" type="dt:PercentageType" minOccurs="1" maxOccurs="1"/>
+<xs:element name="LEASE_RESIDUAL_AMOUNT" type="dt:Decimal14-2Type" minOccurs="0" maxOccurs="1"/>
+<xs:element name="LIFE_CAP" type="dt:PercentagePositiveType" minOccurs="0" maxOccurs="1"/>
+<xs:element name="LINE_OF_BUSINESS" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:pattern value="[12]"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="MATURITY_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="NEXT_REPRICE_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="FUNDING_SPREAD_REPRICE_DATE" type="xs:date" minOccurs="0" maxOccurs="1"/>
+<xs:element name="PARTICIPATION_TYPE" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:enumeration value="M"/>
+<xs:enumeration value="BS"/>
+<xs:enumeration value="BO"/>
+<xs:enumeration value="NP"/>
+<xs:enumeration value="SS"/>
+<xs:enumeration value="SO"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="PAYMENT_FREQUENCY_INTEREST" type="dt:PaymentFrequencyType" minOccurs="1" maxOccurs="1"/>
+<xs:element name="PAYMENT_FREQUENCY_PRINCIPAL" minOccurs="1" maxOccurs="1" type="dt:PaymentFrequencyType"/>
+<xs:element name="PERCENT_MATCH_FUNDED" type="dt:PercentagePositiveType" minOccurs="1" maxOccurs="1"/>
+<xs:element name="PERIOD_CAP" type="dt:PercentagePositiveType" minOccurs="0" maxOccurs="1"/>
+<xs:element name="RETAIL_PREPAYMENT_CODE" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:enumeration value="Prepayable"/>
+<xs:enumeration value="Makewhole"/>
+<xs:enumeration value="Lockout"/>
+<xs:enumeration value="YieldMaintenance"/>
+<!-- Yield Maintenance (CoBank only except for Participation sold to affiliated ACAs) -->
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="WHOLESALE_PREPAYMENT_CODE" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:enumeration value="EPAP1"/>
+<xs:enumeration value="EPAP2"/>
+<xs:enumeration value="EPAPExempt"/>
+<xs:enumeration value="Lockout"/>
+<xs:enumeration value="Makewhole"/>
+<xs:enumeration value="YieldMaintenance"/>
+<!-- Yield Maintenance (CoBank only except for Participation sold to affiliated ACAs) -->
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="LOCKOUT_DATE" type="xs:date" minOccurs="0" maxOccurs="1"/>
+<xs:element name="PRICING_AMOUNT" type="dt:Decimal14-2Type" minOccurs="1" maxOccurs="1"/>
+<xs:element name="PRODUCT_TYPE" minOccurs="1" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:enumeration value="Farm"/>
+<xs:enumeration value="Country Home"/>
+<xs:enumeration value="Lease"/>
+<xs:enumeration value="Consumer"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="RETAIL_PRODUCT" minOccurs="1" maxOccurs="1" type="dt:ProductListType"/>
+<xs:element name="SETTLEMENT_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="TP_CODE" minOccurs="0" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:pattern value="[0-9]{20}"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="WHOLESALE_PRODUCT" minOccurs="1" maxOccurs="1" type="dt:ProductListType"/>
+<xs:element name="NET_HOLD_PERCENTAGE" type="dt:PercentagePositiveType" minOccurs="1" maxOccurs="1"/>
+<xs:element name="NET_HOLD_AMOUNT" type="dt:Decimal14-2Type" minOccurs="1" maxOccurs="1"/>
+<xs:element name="RETAIL_CAP_EXPIRATION_DATE" type="xs:date" minOccurs="0" maxOccurs="1"/>
+<xs:element name="WHOLESALE_FLOATING_INDEX" minOccurs="0" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:enumeration value="1M LIBOR"/>
+<xs:enumeration value="3M LIBOR"/>
+<xs:enumeration value="Prime"/>
+<xs:enumeration value="Overnight SOFR"/>
+<xs:enumeration value="Farm Credit 1 Month SOFR"/>
+<xs:enumeration value="1M SOFR"/>
+<xs:enumeration value="3M SOFR"/>
+<xs:enumeration value="6M SOFR"/>
+<xs:enumeration value="12M SOFR"/>
+<xs:enumeration value="Weekly 1M SOFR"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="RETAIL_INDEX_LOOKBACK_DAYS" type="xs:int" minOccurs="0" maxOccurs="1"/>
+<xs:element name="INTEREST_RATE_LESS_SERVICING_FEE" type="dt:PercentageType" minOccurs="0" maxOccurs="1"/>
+<xs:element name="PORTFOLIO_IDENTIFIER" minOccurs="0" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:string">
+<xs:minLength value="1"/>
+<xs:maxLength value="100"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="REVOLVING_STATUS" default="0" minOccurs="0" maxOccurs="1">
+<xs:simpleType>
+<xs:restriction base="xs:int">
+<xs:enumeration value="0">
+<xs:annotation>
+<xs:documentation>No</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+<xs:enumeration value="1">
+<xs:annotation>
+<xs:documentation>Yes</xs:documentation>
+</xs:annotation>
+</xs:enumeration>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element name="Participation" type="dt:ParticipationType" minOccurs="0" maxOccurs="unbounded"/>
+<xs:element name="AmortizationSchedule" type="dt:AmortizationScheduleType" minOccurs="0" maxOccurs="unbounded"/>
+</xs:sequence>
+</xs:complexType>
+<xs:complexType name="ParticipationType">
+<xs:sequence>
+<xs:choice minOccurs="1" maxOccurs="1">
+<xs:element name="FARM_CREDIT_PARTICIPANT" type="xs:string"/>
+<xs:element name="NON_FARM_CREDIT_PARTICIPANT" type="xs:string"/>
+</xs:choice>
+<xs:element name="PARTICIPATION_PERCENTAGE" type="dt:PercentagePositiveType" minOccurs="1" maxOccurs="1"/>
+<xs:element name="PARTICIPATION_AMOUNT" type="dt:Decimal14-2Type" minOccurs="1" maxOccurs="1"/>
+</xs:sequence>
+</xs:complexType>
+<xs:complexType name="AmortizationScheduleType">
+<xs:sequence>
+<xs:element name="PAYMENT_DATE" type="xs:date" minOccurs="1" maxOccurs="1"/>
+<xs:element name="PRINCIPAL_AMOUNT" type="dt:Decimal14-2Type" minOccurs="1" maxOccurs="1"/>
+<xs:element name="INTEREST_AMOUNT" type="dt:Decimal14-2Type" minOccurs="1" maxOccurs="1"/>
+</xs:sequence>
+</xs:complexType>
+<xs:simpleType name="PercentageType">
+<xs:restriction base="xs:decimal">
+<xs:totalDigits value="7"/>
+<xs:fractionDigits value="6"/>
+<xs:minInclusive value="-1"/>
+<xs:maxInclusive value="1"/>
+</xs:restriction>
+</xs:simpleType>
+<xs:simpleType name="PercentagePositiveType">
+<xs:restriction base="dt:PercentageType">
+<xs:totalDigits value="7"/>
+<xs:fractionDigits value="6"/>
+<xs:minInclusive value="0"/>
+<xs:maxInclusive value="1"/>
+</xs:restriction>
+</xs:simpleType>
+<xs:simpleType name="Decimal14-2Type">
+<xs:restriction base="xs:decimal">
+<xs:totalDigits value="14"/>
+<xs:fractionDigits value="2"/>
+<xs:maxInclusive value="999999999999.99"/>
+<xs:minInclusive value="0"/>
+</xs:restriction>
+</xs:simpleType>
+<xs:simpleType name="PaymentFrequencyType">
+<xs:restriction base="xs:string">
+<xs:length value="4"/>
+<xs:enumeration value="AMAT"/>
+<xs:enumeration value="M001"/>
+<xs:enumeration value="M003"/>
+<xs:enumeration value="M006"/>
+<xs:enumeration value="M012"/>
+</xs:restriction>
+</xs:simpleType>
+<xs:simpleType name="ProductListType">
+<xs:restriction base="xs:string">
+<xs:enumeration value="Fixed Loan"/>
+<xs:enumeration value="Fixed Lease"/>
+<xs:enumeration value="Prime"/>
+<xs:enumeration value="LIBOR"/>
+<xs:enumeration value="SOFR"/>
+<xs:enumeration value="6m ARM"/>
+<xs:enumeration value="1/1 ARM"/>
+<xs:enumeration value="3/3 ARM"/>
+<xs:enumeration value="5/5 ARM"/>
+<xs:enumeration value="3/1 ARM"/>
+<xs:enumeration value="5/1 ARM"/>
+<xs:enumeration value="7/1 ARM"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:schema>
